@@ -82,8 +82,11 @@ jobs:
           NOTARIZE=false
           if [ -n "$CSC_LINK" ] && [ -n "$APPLE_ID" ]; then
             NOTARIZE=true
-          else
+          fi
+          if [ -z "$CSC_LINK" ]; then
             echo "No signing identity: building unsigned."
+            # Unset, not just empty: electron-builder reads an empty CSC_LINK as a file path.
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
             export CSC_IDENTITY_AUTO_DISCOVERY=false
           fi
           TYPE=release
