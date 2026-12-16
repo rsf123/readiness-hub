@@ -39,7 +39,7 @@ made in the shared files and apply to both versions.
 Before merging `dev` into `main`, bump the version in **both** `package.json` and
 `ConfigConstants.html`; the release fails if that version already shipped.
 
-Every pull request also builds both installers, unsigned; download them from the CI run's Artifacts.
+Feature branches and pull requests run typecheck and tests only; installers are built on merge to `dev` or `main`.
 
 This repo is a fork, so name it when opening PRs or they target the upstream project:
 
