@@ -8,7 +8,7 @@ on:
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
-      - '.github/**'
+      - '.github/workflows/ci.yml'
       - '.githooks/**'
       - '.gitignore'
       - '.claspignore'
@@ -53,7 +53,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, name: macOS, flag: --mac }
+          - { os: macos-latest, name: macOS, flag: --mac }
           - { os: windows-latest, name: Windows, flag: --win }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
