@@ -38,6 +38,11 @@ const PrereqTreeView = ({ node, memberQuals, member, dataService, depth, showSel
       }
       displayName = 'Achievement 1 (Curry)';
     }
+  } else if (node.anyOf) {
+    const records = dataService ? dataService.rawData().esMbrAchievements || [] : null;
+    hasPrereq = records
+      ? records.some(a => a.CAPID === member?.CAPID && node.anyOf.includes(a.AchvID) && String(a.Status || '').toUpperCase() === 'ACTIVE')
+      : memberQuals?.some(q => node.anyOf.includes(q.achvID) && q.status === 'Active');
   } else {
     // Regular ES qualification check - use raw data from dataService if available
     // This ensures IS courses and other filtered achievements are still checked

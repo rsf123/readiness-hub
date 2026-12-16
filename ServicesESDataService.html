@@ -334,8 +334,16 @@ function createESDataService(rawConfig, rawData) {
       const prereqLinks = (_rawConfig.esAchvStepAchv || [])
         .filter(link => link.AchvID === currentAchvID);
 
+      // Alternatives are grouped into one "any of" node and kept out of the all-required list
+      const anyOfIDs = (typeof ES_ANY_OF_PREREQS !== 'undefined' && ES_ANY_OF_PREREQS[currentAchvID]) || [];
+      const alternatives = prereqLinks
+        .filter(link => anyOfIDs.includes(link.OrigAchvID))
+        .map(link => buildNode(link.OrigAchvID, newAncestry))
+        .filter(Boolean);
+
       // Build all prerequisite nodes
       const prereqs = prereqLinks
+        .filter(link => !anyOfIDs.includes(link.OrigAchvID))
         .map(link => buildNode(link.OrigAchvID, newAncestry))
         .filter(Boolean);
 
@@ -379,7 +387,14 @@ function createESDataService(rawConfig, rawData) {
         achvID: currentAchvID,
         name: achvDef.Achv,
         functionalArea: achvDef.FunctionalArea,
-        prerequisites: filteredPrereqs
+        prerequisites: alternatives.length
+          ? [...filteredPrereqs, {
+              achvID: `any-of-${anyOfIDs.join('-')}`,
+              name: alternatives.map(a => a.name).join(' OR '),
+              anyOf: alternatives.map(a => a.achvID),
+              prerequisites: []
+            }]
+          : filteredPrereqs
       };
     };
 
@@ -656,8 +671,16 @@ function createESDataService(rawConfig, rawData) {
           );
           return hasCrossTraining;
         });
+        const holdsAnOption = prereq.options.some(option =>
+          (_rawData.esMbrAchievements || []).some(a =>
+            a.CAPID === capid &&
+            a.AchvID === option.achvID &&
+            String(a.Status || '').toUpperCase() === 'ACTIVE'
+          )
+        );
         if (!hasAny) {
-          missing.push('Cross-training requirement');
+          // With no branch qualification at all, the "One of" prerequisite already says so
+          if (holdsAnOption) missing.push('Cross-training requirement');
         } else {
           satisfiedPrereqs.push('Cross-training');
         }
@@ -714,6 +737,15 @@ function createESDataService(rawConfig, rawData) {
       // Skip if this achievement is handled by special case logic
       if (specialCaseAchvIDs.has(node.achvID)) {
         return { eligible: true, missing: [] };
+      }
+
+      if (node.anyOf) {
+        const hasOne = (_rawData.esMbrAchievements || []).some(a =>
+          a.CAPID === capid &&
+          node.anyOf.includes(a.AchvID) &&
+          String(a.Status || '').toUpperCase() === 'ACTIVE'
+        );
+        return { eligible: hasOne, missing: hasOne ? [] : [`One of: ${node.name}`] };
       }
 
       // SPECIAL HANDLING: Achievement 1 (Curry) vs Level 1

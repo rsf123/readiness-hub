@@ -1,0 +1,7 @@
+node_modules/
+dist/
+release/
+.DS_Store
+# CAPWATCH exports are member PII and must never be committed to this public repo
+*.zip
+capwatch.json

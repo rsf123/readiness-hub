@@ -7,6 +7,10 @@ A Google Apps Script web application for Civil Air Patrol units to track member 
 
 Designed primarily for Wings and below, this tool provides dashboards and analytics based on CAPWATCH data exports.
 
+## Desktop App (macOS and Windows)
+
+A standalone version that syncs CAPWATCH itself, with no Google account needed. See [docs/desktop.md](docs/desktop.md).
+
 ## Features
 
 - **Home Dashboard** - At-a-glance overview of unit health and key metrics
