@@ -14,7 +14,7 @@ const scFormat = (value, fmt) => {
   return fmt === 'pct' ? `${value}%` : String(value);
 };
 
-const ScorecardSection = ({ dataFiles, dataService, unitFilter, getDescendantOrgIds, getCadetProtectionStatus, getTlcStatus }) => {
+const ScorecardSection = ({ dataFiles, configFiles, dataService, unitFilter, getDescendantOrgIds, getCadetProtectionStatus, getTlcStatus }) => {
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
   const [snapshots, setSnapshots] = useState(scLoadSnapshots);
@@ -34,6 +34,7 @@ const ScorecardSection = ({ dataFiles, dataService, unitFilter, getDescendantOrg
 
   const scorecard = useMemo(() => buildScorecard({
     data: dataFiles,
+    config: configFiles || {},
     orgIds,
     year,
     unitLabel,
@@ -49,7 +50,7 @@ const ScorecardSection = ({ dataFiles, dataService, unitFilter, getDescendantOrg
         return !!status && (status.status === 'current' || status.status === 'due-soon');
       }
     }
-  }), [dataFiles, orgIds, year, unitLabel, snapshots, seniors, getCadetProtectionStatus, getTlcStatus]);
+  }), [dataFiles, configFiles, orgIds, year, unitLabel, snapshots, seniors, getCadetProtectionStatus, getTlcStatus]);
 
   // Remember this month's current-only values, so next month can show them as history.
   useEffect(() => {
@@ -113,7 +114,7 @@ const ScorecardSection = ({ dataFiles, dataService, unitFilter, getDescendantOrg
                   </tr>
                 )}
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs font-bold text-slate-600 uppercase">{section.id === 'es-quals' ? 'Position' : 'Unit'}</th>
+                  <th className="px-3 py-2 text-left text-xs font-bold text-slate-600 uppercase">{section.id.startsWith('es-') ? 'Qualification' : 'Unit'}</th>
                   {section.columns.map((c, i) => <th key={`${c}-${i}`} className="px-2 py-2 text-right text-xs font-bold text-slate-600 uppercase">{c}</th>)}
                 </tr>
               </thead>
