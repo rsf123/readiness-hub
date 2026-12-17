@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const Babel = require('@babel/standalone');
 
 const context = vm.createContext({ console, window: {} });
-for (const file of ['ConfigConstants', 'UtilsCadetHelpers', 'UtilsDueDates', 'UtilsScorecard', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
+for (const file of ['ConfigConstants', 'UtilsCadetHelpers', 'UtilsDueDates', 'UtilsInsights', 'UtilsOperations', 'UtilsScorecard', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
   const code = [...readFileSync(`${file}.html`, 'utf8').matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
   vm.runInContext(Babel.transform(code, { presets: ['env'] }).code, context);
 }
@@ -179,4 +179,91 @@ test('scorecard keeps current-only measures for later months', () => {
 test('scorecard exports to CSV with quoting', () => {
   const csv = context.scorecardCsv([{ title: 'A, B', columns: ['Jan'], rows: [{ label: 'RI-001', cells: [3] }, { label: 'x', cells: [null] }] }]);
   assert.equal(csv, '"A, B"\n"","Jan"\n"RI-001","3"\n"x",""\n');
+});
+
+// Insights and operations
+const today2 = new Date(2026, 5, 15);
+const base = { unitLabel: (id) => `RI-00${id}`, orgIds: ['1', '2'], today: today2 };
+const cdt = (CAPID, extra = {}) => ({ CAPID, Type: 'CADET', ORGID: '1', MbrStatus: 'ACTIVE', NameLast: `L${CAPID}`, NameFirst: 'F', Joined: '01/01/2025', ...extra });
+const arr = (x) => Array.from(x);
+
+test('fitness: classifies each cadet by their latest test and names the failed events', () => {
+  const data = { members: [cdt('1'), cdt('2'), cdt('3'), cdt('4')], cadetHFZ: [
+    { CAPID: '1', DateTaken: '05/01/2026', IsPassed: 'True' },
+    { CAPID: '2', DateTaken: '11/01/2025', IsPassed: 'True' },
+    { CAPID: '4', DateTaken: '04/01/2026', IsPassed: 'False', PacerRun: 'n/a', CurlUp: 'n/a', PushUp: 'n/a', SitAndReach: 'n/a' },
+    { CAPID: '3', DateTaken: '03/01/2026', IsPassed: 'False', PushUp: '10', PushUpPassed: '0', CurlUp: '40', CurlUpPassed: '1', MileRun: 'n/a', SitAndReach: '5', SitAndReachWaiver: '1' },
+    { CAPID: '3', DateTaken: '01/01/2025', IsPassed: 'True' }
+  ] };
+  const r = context.buildFitness({ data, ...base });
+  assert.deepEqual(arr(r.people.map((p) => `${p.capid}:${p.status}`)), ['3:failed', '4:never', '2:stale', '1:current']);
+  assert.deepEqual(arr(r.people[0].failedEvents), ['Push-up']);
+  assert.equal(r.units[0].currentPct, 25);
+});
+
+test('activities: finds cadets without an encampment and counts activity types by year', () => {
+  const data = { members: [cdt('1'), cdt('2', { Joined: '01/01/2023' })], cadetActivities: [
+    { CAPID: '1', Type: 'ENCAMP', Completed: '07/20/2025' }, { CAPID: '1', Type: 'NFAP', Completed: '07/01/2026' }
+  ] };
+  const r = context.buildActivities({ data, ...base });
+  assert.deepEqual(arr(r.withoutEncampment.map((c) => c.capid)), ['2']);
+  assert.equal(r.units[0].pct, 50);
+  assert.deepEqual(arr(r.years), [2025, 2026]);
+});
+
+test('retention: estimates members lost from start + gained - end', () => {
+  const rows = [
+    ['TOTAL', '12/31/2024', 100], ['TOTAL', '12/31/2025', 95], ['NEW', '03/31/2025', 10], ['REJOIN', '06/30/2025', 2]
+  ].map(([CntType, CntDate, Quantity]) => ({ ORGID: '1', MbrType: 'CADET', CntType, CntDate, Quantity }));
+  const r = context.buildRetention({ data: { orgStats: rows }, ...base, yearsBack: 2 });
+  const y = r.total.years[1];
+  assert.deepEqual([y.year, y.start, y.end, y.gained, y.lost, y.retention], [2025, 100, 95, 12, 17, 83]);
+});
+
+test('attendance: unit rate ignores excused absences and flags unexcused streaks', () => {
+  const meetings = [1, 2, 3, 4].map((n) => ({ AttendanceLogID: String(n), ORGID: '1', MemberType: 'ALL', StartDate: `0${n}/10/2026 6:30:00 PM` }));
+  const at = (id, CAPID, Present, Excused = 'False') => ({ AttendanceLogID: String(id), CAPID, Present, Excused });
+  const data = { members: [cdt('1'), cdt('2')], attendanceMeetings: meetings, attendanceAttendees: [
+    at(1, '1', 'True'), at(2, '1', 'False'), at(3, '1', 'False'), at(4, '1', 'False'),
+    at(1, '2', 'True'), at(2, '2', 'True'), at(3, '2', 'False', 'True'), at(4, '2', 'True')
+  ] };
+  const r = context.buildAttendance({ data, ...base });
+  assert.equal(r.units[0].rate, 57.1);
+  assert.deepEqual(arr(r.atRisk.map((m) => [m.capid, m.streak])).flat(), ['1', 3]);
+});
+
+test('transfers: counts approved moves in and out of each unit', () => {
+  const t = (CAPID, from, to, Status = 'Approved') => ({ CAPID, FromORGID: from, ToORGID: to, TransferDate: '03/01/2026', Status });
+  const r = context.buildTransfers({ data: { members: [cdt('1')], transfers: [t('1', '9', '1'), t('2', '1', '2'), t('3', '1', '2', 'Rejected')] }, ...base });
+  assert.deepEqual(arr(r.units.map((u) => `${u.orgId}:${u.in}/${u.out}`)), ['1:1/1', '2:1/0']);
+});
+
+test('commanders: reports missing commanders and tenure', () => {
+  const data = { members: [cdt('1'), cdt('2', { ORGID: '2' })], commanders: [{ ORGID: '1', CAPID: '9', DateAsg: '01/15/2026', NameLast: 'C', NameFirst: 'D', Rank: 'Maj' }] };
+  const r = context.buildCommanders({ data, ...base });
+  assert.equal(r.missing, 1);
+  assert.equal(r.rows[0].tenureMonths, 4);
+});
+
+test('fleet: finds last mileage report and the last oil change', () => {
+  const data = { vehicles: [{ cap_id: '38001', ORGID: '1', yr_mfgr: '2012', make: 'FORD', veh_type: 'Van', odometer: '100' }],
+    vehicleUsage: [{ cap_id: '38001     ', UsageDate: '05/05/2026', Odometer: '500', TotalMiles: '40' }, { cap_id: '38001', UsageDate: '01/05/2026', Odometer: '450', TotalMiles: '30' }],
+    vehicleMaintenance: [{ cap_id: '38001', DateOfMaint: '02/01/2026', Remarks: 'Oil Change', PartsList: '', Cost: '50' }],
+    equipment: [{ ORGID: '1', noun: 'Radio', status: 'Active' }, { ORGID: '1', noun: 'Radio', status: 'Report of Survey In Prog' }] };
+  const r = context.buildFleet({ data, ...base });
+  assert.deepEqual([r.vehicles[0].odometer, r.vehicles[0].miles12m, r.vehicles[0].daysSinceReport], [500, 70, 41]);
+  assert.equal(r.vehicles[0].lastOilChange.getMonth(), 1);
+  assert.equal(r.equipment.flagged.length, 1);
+});
+
+test('safety and currency: monthly briefing participation and 90-day takeoff/landing counts', () => {
+  const to = (CAPID, Type, d) => ({ CAPID, Type, TimeofDay: 'Day', TOLDate: d });
+  const data = { members: [{ ...cdt('1'), Type: 'SENIOR' }, { ...cdt('2'), Type: 'SENIOR' }],
+    safetyMonthly: [{ CAPID: '1', DateCompleted: '06/02/2026' }, { CAPID: '2', DateCompleted: '01/01/2026' }],
+    memberCurrency: [...[1, 2, 3].flatMap((i) => [to('1', 'TO', `05/0${i}/2026`), to('1', 'LNDG', `05/0${i}/2026`)]), to('2', 'TO', '01/01/2026')] };
+  const r = context.buildSafetyAndCurrency({ data, ...base });
+  assert.deepEqual(arr(r.overdue.map((m) => m.capid)), ['2']);
+  assert.equal(r.units[0].monthPct, 50);
+  assert.equal(r.currency.length, 1);
+  assert.equal(r.currency[0].dayCurrent, true);
 });
