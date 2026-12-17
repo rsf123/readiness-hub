@@ -15,7 +15,8 @@ const ESReadinessModal = ({
   esAnalysis,
   title,
   dataFiles,
-  unitFilter
+  unitFilter,
+  setESDrillDown
 }) => {
   const [activeTab, setActiveTab] = useState('overview');
 
@@ -53,7 +54,7 @@ const ESReadinessModal = ({
       {/* Tab Content */}
       <div className="min-h-[500px]">
         {activeTab === 'overview' && (
-          <ESModalOverviewTab esAnalysis={esAnalysis} />
+          <ESModalOverviewTab esAnalysis={esAnalysis} onTeamClick={setESDrillDown && ((team) => setESDrillDown({ isOpen: true, title: team.name, subtitle: title || 'Emergency Services Readiness', members: esMembersFor(team, null) }))} />
         )}
         {activeTab === 'roster' && (
           <ESModalRosterTab esAnalysis={esAnalysis} />
@@ -78,7 +79,7 @@ const ESReadinessModal = ({
 /**
  * Overview Tab - Summary dashboard
  */
-const ESModalOverviewTab = ({ esAnalysis }) => {
+const ESModalOverviewTab = ({ esAnalysis, onTeamClick }) => {
   const getColorClass = (rating) => {
     switch (rating) {
       case 'excellent': return 'text-emerald-700 bg-emerald-50 border-emerald-200';
@@ -164,7 +165,12 @@ const ESModalOverviewTab = ({ esAnalysis }) => {
             }
 
             return (
-              <div key={key} className={`p-4 rounded-lg border ${colorStyles[team.color] || colorStyles.red}`}>
+              <div
+                key={key}
+                className={`p-4 rounded-lg border ${colorStyles[team.color] || colorStyles.red} ${onTeamClick ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}`}
+                onClick={onTeamClick ? () => onTeamClick(team) : undefined}
+                title={onTeamClick ? 'Show who is qualified' : undefined}
+              >
                 <div className="flex items-center justify-between mb-2">
                   <Icon name={team.icon || 'Users'} className="w-5 h-5" />
                   {(team.canField || (team.isStaffing && team.qualifiedCount > 0)) && <Icon name="CheckCircle" className="w-5 h-5" />}

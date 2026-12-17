@@ -3,7 +3,8 @@
  * ModalESDrillDown.html
  *
  * "Who makes up this number?" pop-up for the Emergency Services cards.
- * Rows open the member's profile; the profile sits above this pop-up (zIndex 40 vs 50).
+ * Rows open the member's profile. All modals share one z-index; this one is rendered after the ES readiness
+ * modal and before the profile modals in Index.html, so it stacks between them.
  */
 
 // Members of a team, optionally limited to those holding a position whose code starts with one of `prefixes`.
@@ -20,7 +21,7 @@ const ESDrillDownModal = ({ isOpen, onClose, title, subtitle, members, highlight
   const isHighlighted = (position) => !highlight || highlight.length === 0 || highlight.some(prefix => position.startsWith(prefix));
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} zIndex={40} maxWidthClass="max-w-3xl">
+    <Modal isOpen={isOpen} onClose={onClose} title={title} zIndex={50} maxWidthClass="max-w-3xl">
       {subtitle && <p className="text-sm text-slate-500 mb-3">{subtitle}</p>}
       <div className="text-sm text-slate-600 mb-2">{rows.length} {rows.length === 1 ? 'member' : 'members'}</div>
       <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
