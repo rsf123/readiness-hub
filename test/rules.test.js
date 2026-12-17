@@ -394,4 +394,29 @@ test('commander term: lookup is per person and unit, and rolls into the unit lis
   assert.equal(r.endingSoon, 1);
   assert.equal(r.pastTerm, 0);
   assert.equal(r.changeovers.length, 1);
+
+test('member attendance: rates skip excused absences, newest first, future meetings ignored', () => {
+  const today = day('2026-12-17');
+  const data = {
+    attendanceMeetings: [
+      { AttendanceLogID: '1', ORGID: '5', StartDate: '12/10/2026 7:00:00 PM', Topics: 'A' },
+      { AttendanceLogID: '2', ORGID: '5', StartDate: '12/03/2026 7:00:00 PM', Topics: 'B' },
+      { AttendanceLogID: '3', ORGID: '5', StartDate: '11/26/2026 7:00:00 PM', Topics: 'C' },
+      { AttendanceLogID: '4', ORGID: '5', StartDate: '11/19/2026 7:00:00 PM', Topics: 'D' },
+      { AttendanceLogID: '5', ORGID: '5', StartDate: '12/24/2026 7:00:00 PM', Topics: 'future' },
+    ],
+    attendanceAttendees: ['1', '2', '3', '4', '5'].map((id, i) => ({
+      AttendanceLogID: id, CAPID: '100',
+      Present: ['False', 'False', 'False', 'True', 'True'][i], Excused: ['False', 'True', 'False', 'False', 'False'][i], Uniform: 'True'
+    })).concat([{ AttendanceLogID: '1', CAPID: '200', Present: 'True', Excused: 'False', Uniform: 'True' }])
+  };
+  const a = context.buildMemberAttendance({ data, capid: '100', today });
+  assert.equal(a.log.length, 4);
+  assert.equal(a.log[0].topic, 'A');
+  assert.equal(a.counted, 3);          // the excused meeting is left out
+  assert.equal(a.present, 1);
+  assert.equal(a.excused, 1);
+  assert.equal(a.streak, 2);           // two unexcused absences since the last meeting attended
+  assert.equal(a.rate90, 33.3);
+  assert.equal(context.buildMemberAttendance({ data, capid: '999', today }).log.length, 0);
 });
