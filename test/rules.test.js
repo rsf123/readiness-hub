@@ -157,8 +157,8 @@ test('scorecard ES counts use the qualification dates, not just current status',
     { CAPID: '1', AchvID: '67', Status: 'EXPIRED', Completed: '01/01/2024', Expiration: '03/15/2026' }
   ] };
   const card = sc(data);
-  assert.deepEqual(row(card, 'es-field', 'GBD').slice(0, 5), [0, 0, 0, 1, 1]);
-  assert.deepEqual(row(card, 'es-aircrew', 'AOBD').slice(0, 5), [1, 1, 0, 0, 0]);
+  assert.deepEqual(row(card, 'es-base', 'GBD').slice(0, 5), [0, 0, 0, 1, 1]);
+  assert.deepEqual(row(card, 'es-base', 'AOBD').slice(0, 5), [1, 1, 0, 0, 0]);
 });
 
 test('scorecard safety participation is members with a briefing that month', () => {
@@ -276,6 +276,8 @@ test('scorecard lists every ES qualification the dashboards count, once, with na
   assert.ok(['GTL', 'GTM1', 'GTM2', 'GTM3', 'UDF', 'TMP', 'UASMP', 'UAST', 'LO', 'IC3', 'IC2', 'IC1', 'PSC'].every((c) => labels.some((l) => l.startsWith(c))), 'every counted position has a row');
   assert.equal(new Set(labels).size, labels.length, 'no position is listed twice');
   assert.equal(labels.filter((l) => l.startsWith('GBD')).length, 1);
+  const baseLabels = Array.from(card.sections.find((x) => x.id === 'es-base').rows.map((r) => r.label));
+  assert.ok(baseLabels.includes('GBD') && baseLabels.includes('AOBD'), 'GBD and AOBD are under Mission Base');
 });
 
 test('scorecard: first achievement within 8 weeks counts only cadets whose 8 weeks are up', () => {

@@ -13,7 +13,7 @@
 const SC_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // Every qualification the ES dashboards count, grouped by team (from ES_TEAM_REQUIREMENTS). A qualification shared by
-// two teams (GBD, AOBD) is listed once, under the first team that uses it.
+// two teams is listed once; GBD and AOBD sit under Mission Base.
 const scEsGroups = (esAchievements = []) => {
   const nameOf = (id, fallback) => {
     const def = esAchievements.find(a => String(a.AchvID) === String(id));
@@ -30,8 +30,10 @@ const scEsGroups = (esAchievements = []) => {
   const fromPositions = (list) => list.map(p => row(p.achvID, p.code, p.name)).filter(Boolean);
   const T = ES_TEAM_REQUIREMENTS;
   // Built in this order so a shared qualification lands under the earlier team.
+  // GBD and AOBD are scored with Mission Base staff, so Mission Base claims them first.
+  const base = [...fromPositions(T.missionBase.positions), row('68', 'GBD'), row('67', 'AOBD')].filter(Boolean);
   const field = fromIds(T.fieldOps.achvIDs), aircrew = fromIds(T.aircrew.achvIDs), suas = fromIds(T.suas.achvIDs);
-  const base = fromPositions(T.missionBase.positions), command = fromPositions(T.command.positions);
+  const command = fromPositions(T.command.positions);
   return [
     { id: 'es-field', title: 'ES Qualifications: Field Operations', rows: field },
     { id: 'es-aircrew', title: 'ES Qualifications: Aircrew', rows: aircrew },
