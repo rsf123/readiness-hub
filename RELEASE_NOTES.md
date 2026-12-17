@@ -1,3 +1,11 @@
+# CAP Readiness Hub 1.13.1
+
+## Fixed
+
+- The Senior Dashboard no longer shows Commander, Chaplain and Character Development Instructor duties in red. The red looked like an alert but had no meaning or explanation. Those duties now look like every other duty. The warning triangle for a duty without its specialty track is unchanged.
+
+---
+
 # CAP Readiness Hub 1.13.0
 
 This release works through the open requests from the original Readiness Hub project: safety currency, attendance, commander terms, unit location and a specialty track view, plus two bug fixes and a change to the Skills Evaluator stars.
