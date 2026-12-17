@@ -49,6 +49,7 @@ const FILES: Record<string, ['config' | 'data', string]> = {
   Commanders: ['data', 'commanders'],
   OrgMeetings: ['data', 'orgMeetings'],
   OrgContact: ['data', 'orgContacts'],
+  OrgAddresses: ['data', 'orgAddresses'],
   OrgSquadron_Of_Merit: ['data', 'squadronOfMerit'],
   aircraft: ['data', 'aircraft'],
   vehicles: ['data', 'vehicles'],

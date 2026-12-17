@@ -201,6 +201,8 @@ function SeniorDashboard(props) {
               })}
            </div>
 
+           <SafetyUnitStat members={displayData} />
+
            {unitStats.cadetProtection && (
              <>
                <div className="h-8 w-px bg-slate-100"></div>
@@ -290,7 +292,7 @@ function SeniorDashboard(props) {
                     >
                       {m.NameLast}, {m.NameFirst}
                     </button>
-                    <div className="text-xs text-slate-500 font-mono">{m.memberUnitName} • #{m.CAPID}</div>
+                    <div className="text-xs text-slate-500 font-mono flex items-center gap-1.5 flex-wrap">{m.memberUnitName} • #{m.CAPID} <SafetyBadge capid={m.CAPID} /></div>
                     <div className="text-xs text-slate-600 mt-1 flex items-center gap-2">
                       <span className="font-semibold text-blue-700">{m.Rank}</span>
                       {promo && (
@@ -328,9 +330,9 @@ function SeniorDashboard(props) {
                     {tracksPreview.map((t, i) => {
                       const badgeClass = t.level==='MASTER'?'bg-purple-100 text-purple-700':t.level==='SENIOR'?'bg-blue-100 text-blue-700': t.level==='TECHNICIAN'?'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-600';
                       return (
-                        <span key={i} className={`text-[11px] font-semibold px-2 py-1 rounded border border-slate-200 ${badgeClass}`}>
+                        <TrackLink key={i} capid={m.CAPID} trackName={t.name} className={`text-[11px] font-semibold px-2 py-1 rounded border border-slate-200 ${badgeClass}`}>
                           {normalizeTrackDisplayName(t.name)} • {t.level}
-                        </span>
+                        </TrackLink>
                       );
                     })}
                     {extraTracks > 0 && (
@@ -437,7 +439,7 @@ function SeniorDashboard(props) {
                         {m.NameLast}, {m.NameFirst}
                         <Icon name="User" className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 text-blue-600 transition-opacity" />
                       </div>
-                      <div className="text-xs text-slate-400 font-mono mt-0.5">{m.memberUnitName}</div>
+                      <div className="text-xs text-slate-400 font-mono mt-0.5 flex items-center gap-1.5 flex-wrap">{m.memberUnitName} <SafetyBadge capid={m.CAPID} /></div>
                       <div onClick={(e) => { e.stopPropagation(); setPromotionMember(m); }} className="text-xs text-blue-600 cursor-pointer hover:text-blue-800 font-medium flex items-center mt-0.5 group w-max">
                               {m.Rank} | #{m.CAPID} <Icon name="ChevronRight" className="w-3 h-3 ml-0.5 opacity-0 group-hover:opacity-100 transition-opacity" />
                       </div>
@@ -462,7 +464,7 @@ function SeniorDashboard(props) {
                       <div key={i} className="text-xs flex items-center justify-between bg-slate-50 px-2 py-1 rounded border border-slate-100 group hover:border-blue-200 transition-colors relative cursor-help">
                         <div className="flex items-center font-medium text-slate-700">
                           {t.warningMsg && <div className="mr-1.5" title={t.warningMsg}><WarningTriangle /></div>}
-                          {normalizeTrackDisplayName(t.name)}
+                          <TrackLink capid={m.CAPID} trackName={t.name}>{normalizeTrackDisplayName(t.name)}</TrackLink>
                         </div>
                         <div className={`ml-2 text-[10px] font-bold px-1.5 rounded ${badgeClass}`}>{t.level.substring(0,4)}</div>
                         <div className="absolute left-0 bottom-full mb-1 hidden group-hover:block w-max bg-slate-800 text-white text-xs rounded py-1 px-2 z-50 shadow-lg border border-slate-600">

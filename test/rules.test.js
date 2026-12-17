@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const Babel = require('@babel/standalone');
 
 const context = vm.createContext({ console, window: {} });
-for (const file of ['ConfigConstants', 'UtilsDataParsing', 'UtilsCadetHelpers', 'UtilsDueDates', 'UtilsInsights', 'UtilsOperations', 'UtilsScorecard', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
+for (const file of ['ConfigConstants', 'UtilsDataParsing', 'UtilsCadetHelpers', 'UtilsDueDates', 'UtilsInsights', 'UtilsOperations', 'UtilsScorecard', 'UtilsSpecialtyTracks', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
   const code = [...readFileSync(`${file}.html`, 'utf8').matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
   vm.runInContext(Babel.transform(code, { presets: ['env'] }).code, context);
 }
@@ -350,4 +350,124 @@ test('skills evaluator: holding a higher qualification that requires it counts t
   // A GTL still in training was never earned, so it proves nothing
   const training = seService([qual('124', '01/23/2003', fresh), qual('70', fresh, fresh), qual('69', '01/10/2020', '01/10/2020', 'TRAINING')]);
   assert.equal(level(training, '70'), null);
+});
+
+test('a track named with an OFFICER suffix still matches the track its duty maps to', () => {
+  assert.equal(context.trackMatchesRequired('RECRUITING AND RETENTION OFFICER', context.DUTY_TO_TRACK_MAP['RECRUITING OFFICER']), true);
+  assert.equal(context.trackMatchesRequired('INFORMATION TECHNOLOGY OFFICER', context.DUTY_TO_TRACK_MAP['INFORMATION TECHNOLOGIES OFFICER']), true);
+  assert.equal(context.trackMatchesRequired('SAFETY', context.DUTY_TO_TRACK_MAP['FINANCE OFFICER']), false);
+  assert.equal(context.trackMatchesRequired('SAFETY', undefined), false);
+  assert.equal(context.DUTY_TO_TRACK_MAP['DIRECTOR OF RECRUITING'], 'RECRUITING AND RETENTION');
+});
+
+test('safety currency: briefed this month is current, otherwise due or late', () => {
+  const today = day('2026-12-17');
+  const index = context.buildSafetyIndex([
+    { CAPID: '1', DateCompleted: '12/03/2026' },
+    { CAPID: '2', DateCompleted: '11/20/2026' },
+    { CAPID: '2', DateCompleted: '08/01/2026' },
+    { CAPID: '3', DateCompleted: '07/01/2026' },
+    { CAPID: '4', DateCompleted: '12/30/2026' }, // future-dated, ignored
+  ], today);
+  assert.equal(context.safetyStatusFor(index, '1', today).state, 'current');
+  assert.equal(context.safetyStatusFor(index, '2', today).state, 'due');
+  assert.equal(context.safetyStatusFor(index, '3', today).state, 'late');
+  assert.equal(context.safetyStatusFor(index, '4', today).state, 'late');
+  assert.equal(context.safetyStatusFor(index, '9', today).last, null);
+});
+
+test('commander term: a 3-year term is over, ending within 6 months, or ok', () => {
+  const today = day('2026-12-17');
+  assert.equal(context.commanderTermInfo(day('2023-12-01'), today).termStatus, 'over');
+  assert.equal(context.commanderTermInfo(day('2024-03-01'), today).termStatus, 'ending'); // ends 2027-03-01
+  assert.equal(context.commanderTermInfo(day('2025-06-01'), today).termStatus, 'ok');
+  assert.equal(context.commanderTermInfo(null, today).termStatus, null);
+  assert.equal(context.commanderTermInfo(day('2024-03-01'), today).termEnds.getFullYear(), 2027);
+});
+
+test('commander term: lookup is per person and unit, and rolls into the unit list', () => {
+  const today = day('2026-12-17');
+  const commanders = [{ ORGID: '5', CAPID: '100', DateAsg: '03/01/2024', NameLast: 'A', NameFirst: 'B', Rank: 'Maj' }];
+  assert.equal(context.commanderTermFor(commanders, '100', '5', today).termStatus, 'ending');
+  assert.equal(context.commanderTermFor(commanders, '100', '6', today), null);
+  assert.equal(context.commanderTermFor(commanders, '101', '5', today), null);
+  const data = { members: [{ CAPID: '100', ORGID: '5', MbrStatus: 'ACTIVE', Type: 'SENIOR' }], commanders };
+  const r = context.buildCommanders({ data, orgIds: ['5'], unitLabel: (id) => `U${id}`, today });
+  assert.equal(r.endingSoon, 1);
+  assert.equal(r.pastTerm, 0);
+  assert.equal(r.changeovers.length, 1);
+});
+
+test('member attendance: rates skip excused absences, newest first, future meetings ignored', () => {
+  const today = day('2026-12-17');
+  const data = {
+    attendanceMeetings: [
+      { AttendanceLogID: '1', ORGID: '5', StartDate: '12/10/2026 7:00:00 PM', Topics: 'A' },
+      { AttendanceLogID: '2', ORGID: '5', StartDate: '12/03/2026 7:00:00 PM', Topics: 'B' },
+      { AttendanceLogID: '3', ORGID: '5', StartDate: '11/26/2026 7:00:00 PM', Topics: 'C' },
+      { AttendanceLogID: '4', ORGID: '5', StartDate: '11/19/2026 7:00:00 PM', Topics: 'D' },
+      { AttendanceLogID: '5', ORGID: '5', StartDate: '12/24/2026 7:00:00 PM', Topics: 'future' },
+    ],
+    attendanceAttendees: ['1', '2', '3', '4', '5'].map((id, i) => ({
+      AttendanceLogID: id, CAPID: '100',
+      Present: ['False', 'False', 'False', 'True', 'True'][i], Excused: ['False', 'True', 'False', 'False', 'False'][i], Uniform: 'True'
+    })).concat([{ AttendanceLogID: '1', CAPID: '200', Present: 'True', Excused: 'False', Uniform: 'True' }])
+  };
+  const a = context.buildMemberAttendance({ data, capid: '100', today });
+  assert.equal(a.log.length, 4);
+  assert.equal(a.log[0].topic, 'A');
+  assert.equal(a.counted, 3);          // the excused meeting is left out
+  assert.equal(a.present, 1);
+  assert.equal(a.excused, 1);
+  assert.equal(a.streak, 2);           // two unexcused absences since the last meeting attended
+  assert.equal(a.rate90, 33.3);
+  assert.equal(context.buildMemberAttendance({ data, capid: '999', today }).log.length, 0);
+});
+
+test('unit location: city, group, group ES officer and nearby units by distance', () => {
+  const o = (ORGID, Unit, Type, NextLevel) => ({ ORGID, Region: 'NER', Wing: 'RI', Unit, Type, NextLevel, Name: `Unit ${Unit}` });
+  const a = (ORGID, Type, City, Latitude, Longitude, Priority = 'PRIMARY') => ({ ORGID, Type, Priority, City, State: 'RI', Latitude, Longitude });
+  const data = {
+    organization: [o('1', '001', 'WING', ''), o('2', '010', 'GROUP', '1'), o('3', '011', 'COMPOSITE', '2'), o('4', '012', 'COMPOSITE', '2'), o('5', '013', 'COMPOSITE', '2'), o('6', '014', 'COMPOSITE', '1')],
+    orgAddresses: [
+      a('3', 'MAIL', 'Mailtown', '0', '0'), a('3', 'MEETING', 'Providence', '41.82', '-71.41'),
+      a('4', 'MEETING', 'Cranston', '41.78', '-71.44'),                     // a few miles away
+      a('5', 'MEETING', 'Far Away', '35.00', '-80.00'),                     // too far
+      a('6', 'MEETING', 'Warwick', '41.70', '-71.46'),                      // ~9 mi, other chain
+    ],
+    members: [{ CAPID: '9', Rank: 'Maj', NameLast: 'Smith', NameFirst: 'Pat' }],
+    duty: [{ CAPID: '9', Duty: 'Emergency Services Officer', Asst: '0', ORGID: '2' }]
+  };
+  const loc = context.buildUnitLocation({ data, orgId: '3' });
+  assert.equal(loc.city, 'Providence');
+  assert.equal(loc.group.label, 'NER-RI-010');
+  assert.equal(loc.esOfficer.name, 'Maj Smith, Pat');
+  assert.deepEqual(Array.from(loc.nearby.map(n => n.label)), ['NER-RI-012', 'NER-RI-014']);
+  assert.equal(loc.nearby[1].group, '');             // unit 014 reports to the wing directly
+  assert.equal(context.buildUnitLocation({ data, orgId: '999' }), null);
+  assert.equal(context.buildUnitLocation({ data: { ...data, orgAddresses: [] }, orgId: '3' }).nearby.length, 0);
+});
+
+test('specialty track: rating ladder, next rating and the PD task credit for each', () => {
+  const data = {
+    tracks: [{ CAPID: '1', Track: 'LOGISTICS', TrackLevel: 'TECHNICIAN', HowComplete: 'Paper', Completed: '04/11/2003', DateMod: '04/11/2003' }],
+    memberTasks: [
+      { CAPID: '1', TaskID: '281', StatusID: '8', Completed: '04/11/2003' },
+      { CAPID: '1', TaskID: '187', StatusID: '26', Completed: '' },
+      { CAPID: '2', TaskID: '188', StatusID: '8', Completed: '01/01/2020' }
+    ],
+    duty: [{ CAPID: '1', Duty: 'Supply Officer', ORGID: '5' }]
+  };
+  const tasks = [{ TaskID: '281', TaskName: 'Technician Rating in a Specialty Track' }];
+  const t = context.buildSpecialtyTrack({ data, tasks, capid: '1', trackName: 'logistics' });
+  assert.equal(t.level, 'TECHNICIAN');
+  assert.equal(t.next.label, 'Senior');
+  assert.equal(t.ladder[0].held, true);
+  assert.equal(t.ladder[0].task.status, 'complete');
+  assert.equal(t.ladder[0].task.name, 'Technician Rating in a Specialty Track');
+  assert.equal(t.ladder[1].task.status, 'pending');      // senior task submitted, not approved
+  assert.equal(t.ladder[2].task.status, 'incomplete');   // member 2's master credit isn't member 1's
+  assert.equal(t.chooseTrack.status, 'incomplete');
+  assert.ok(t.duties.held.includes('Supply Officer'));
+  assert.equal(context.buildSpecialtyTrack({ data, tasks, capid: '1', trackName: 'SAFETY' }), null);
 });

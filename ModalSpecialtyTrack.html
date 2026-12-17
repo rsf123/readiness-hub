@@ -1,0 +1,69 @@
+<script type="text/babel">
+/**
+ * ModalSpecialtyTrack.html - a member's specialty track: the rating ladder, which rating is next, and the
+ * Professional Development tasks eServices keeps for each rating (complete or not).
+ */
+const SpecialtyTrackModal = ({ isOpen, onClose, capid, trackName, dataFiles, tasks }) => {
+  const info = React.useMemo(
+    () => (isOpen ? buildSpecialtyTrack({ data: dataFiles, tasks, capid, trackName }) : null),
+    [isOpen, dataFiles, tasks, capid, trackName]
+  );
+  if (!isOpen || !info) return null;
+  const fmt = (d) => (d ? d.toLocaleDateString('en-US') : '');
+  const statusChip = (t) => t.status === 'complete'
+    ? <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 text-[11px] font-semibold">Complete {fmt(t.date)}</span>
+    : t.status === 'pending'
+      ? <span className="text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 text-[11px] font-semibold">Pending approval</span>
+      : <span className="text-slate-500 bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 text-[11px] font-semibold">Not complete</span>;
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title={`Specialty Track: ${normalizeTrackDisplayName(info.track)}`} zIndex={60} maxWidthClass="max-w-2xl">
+      <div className="space-y-4">
+        <div className="bg-slate-50 rounded-lg p-3 text-sm">
+          <div><span className="text-slate-500">Current rating:</span> <strong>{info.level === 'NONE' ? 'Enrolled, no rating yet' : info.level}</strong></div>
+          {info.awarded && <div className="text-slate-600">Recorded {fmt(info.awarded)}{info.howComplete ? ` (${info.howComplete})` : ''}</div>}
+          <div className="mt-1 text-slate-700">{info.next ? <>Next rating: <strong>{info.next.label}</strong> (Level {info.next.pdLevel} requirement)</> : 'Master rating earned. This is the highest rating.'}</div>
+        </div>
+
+        <div>
+          <h4 className="font-bold text-sm mb-2">Ratings</h4>
+          <div className="space-y-2">
+            {info.ladder.map(r => (
+              <div key={r.level} className={`rounded border p-2 ${r.isNext ? 'border-blue-300 bg-blue-50' : r.held ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-semibold text-sm text-slate-800">{r.label} rating {r.held && r.isCurrent && <span className="ml-1 text-[10px] font-bold text-emerald-700">CURRENT</span>}{r.isNext && <span className="ml-1 text-[10px] font-bold text-blue-700">NEXT</span>}</div>
+                  <div className="text-[11px] text-slate-500">Level {r.pdLevel}</div>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-600">
+                  <span>{r.task.name}</span>{statusChip(r.task)}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-600">
+            <span>{info.chooseTrack.name} (Level 2)</span>{statusChip(info.chooseTrack)}
+          </div>
+        </div>
+
+        {info.duties.forTrack.length > 0 && (
+          <div className="text-xs text-slate-600">
+            <div className="font-bold text-sm text-slate-800 mb-1">Duty positions that use this track</div>
+            <div className="flex flex-wrap gap-1">
+              {info.duties.forTrack.map(d => {
+                const has = info.duties.held.some(h => h.toUpperCase() === d);
+                return <span key={d} className={`px-1.5 py-0.5 rounded border ${has ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold' : 'bg-white border-slate-200 text-slate-500'}`}>{d}{has ? ' (held)' : ''}</span>;
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="text-[11px] text-slate-500 border-t pt-2">
+          The Professional Development tasks above are what eServices records for each rating; they apply to the member's track
+          choice as a whole, not to each track separately. CAPWATCH does not include the track-specific requirements for each rating
+          (courses and time in grade). Check the specialty track guide for this track or eServices for those.
+        </div>
+      </div>
+    </Modal>
+  );
+};
+</script>

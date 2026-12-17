@@ -50,6 +50,7 @@ const SeniorProfileModal = ({
           <div className="text-2xl font-bold">{member.Rank} {member.NameLast}, {member.NameFirst}</div>
           <div className="text-sm text-slate-600 mt-1">CAPID: {member.CAPID}</div>
           <div className="text-sm text-slate-600">Unit: {member.memberUnitName}</div>
+          <div className="mt-1"><SafetyBadge capid={member.CAPID} /></div>
           <div className="text-sm text-slate-600 mt-1">
             Email:{' '}
             {getMemberEmail(member.CAPID) ? (
@@ -374,7 +375,7 @@ const SeniorProfileModal = ({
                 return (
                 <div key={i} className="text-sm mb-2 p-2 bg-slate-50 rounded border border-slate-100">
                   <div className="font-medium flex justify-between items-center">
-                    <span>{normalizeTrackDisplayName(t.name)}</span>
+                    <TrackLink capid={member.CAPID} trackName={t.name}>{normalizeTrackDisplayName(t.name)}</TrackLink>
                     <span className={`text-xs font-bold px-1.5 rounded ${badgeClass}`}>{t.level}</span>
                   </div>
                   <div className="text-xs text-slate-500">Awarded: {t.date}</div>
@@ -474,6 +475,8 @@ const SeniorProfileModal = ({
           })()}
         </div>
 
+        <AttendanceSection capid={member.CAPID} dataFiles={dataFiles} />
+
         {/* Duty Assignments */}
         <div className="border-t pt-4">
           <h4 className="font-bold mb-2 flex items-center gap-2">
@@ -494,6 +497,17 @@ const SeniorProfileModal = ({
                   <div className={`text-xs mt-1 ${isCrossUnit ? 'text-blue-700 font-medium' : 'text-slate-500'}`}>
                     Unit: {d.orgString} - Assigned: {d.date}
                   </div>
+                  {(() => {
+                    const term = /^COMMANDER$/i.test((d.name || '').trim()) && !d.isAsst ? commanderTermFor(dataFiles.commanders, member.CAPID, d.orgId) : null;
+                    if (!term) return null;
+                    const tone = term.termStatus === 'over' ? 'text-rose-600 font-semibold' : term.termStatus === 'ending' ? 'text-amber-600 font-medium' : 'text-slate-500';
+                    return (
+                      <div className={`text-xs mt-1 ${tone}`} title="A command term is typically 3 years from the date assigned">
+                        Commander since {term.assigned.toLocaleDateString()} - term {term.termStatus === 'over' ? 'ended' : 'ends'} {term.termEnds.toLocaleDateString()}
+                        {term.termStatus === 'ending' ? ` (${term.monthsLeft} mo left)` : ''}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })
