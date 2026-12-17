@@ -878,7 +878,7 @@ const ESReadinessScoreCard = ({ score, rating, components }) => {
                 <span className="font-bold text-indigo-800">{components?.evaluatorScore || 0}</span>
               </div>
               <p className="text-slate-600">
-                Skills Evaluators who are appointed (gold star) or eligible to be appointed (silver star: active SET and the
+                Skills Evaluators who are appointed (silver star) or eligible to be appointed (gold star: active SET and the
                 qualification held 1+ year). Low coverage suggests you may need external evaluators.
               </p>
             </div>
@@ -1024,7 +1024,7 @@ const ESAlertsCard = ({ risks, expiring }) => {
 };
 
 /**
- * ESEvaluatorCard - Skills Evaluator availability: appointed (gold star) vs eligible but not appointed (silver star)
+ * ESEvaluatorCard - Skills Evaluator availability: appointed (silver star) vs eligible but not appointed (gold star)
  */
 const ESEvaluatorCard = ({ evaluators }) => {
   return (
@@ -1033,8 +1033,8 @@ const ESEvaluatorCard = ({ evaluators }) => {
         <div className="flex items-center gap-2">
           <h4 className="text-sm font-semibold text-slate-700">Skills Evaluators</h4>
           <HelpTooltip position="right">
-            <p>Gold star: appointed as a Skills Evaluator for a qualification (an active Skills Evaluator record in CAPWATCH).</p>
-            <p className="mt-1 text-slate-300">Silver star: eligible to be appointed (active SET and the qualification held 1+ year) but not appointed.</p>
+            <p>Silver star: appointed as a Skills Evaluator for a qualification (an active Skills Evaluator record in CAPWATCH).</p>
+            <p className="mt-1 text-slate-300">Gold star: eligible to be appointed (active SET and the qualification held 1+ year) but not appointed.</p>
             <p className="mt-1 text-amber-300">Coverage counts appointed and eligible members.</p>
           </HelpTooltip>
         </div>
@@ -1813,6 +1813,61 @@ const GoogleAdoptionUserTable = ({ users }) => {
   );
 };
 
+/**
+ * UnitLocationCard - city, the group above the unit with its ES officer, and units nearby (upstream #41).
+ * Hidden until CAPWATCH has been synced with the OrgAddresses table.
+ */
+const UnitLocationCard = ({ dataFiles, unitFilter }) => {
+  const [open, setOpen] = useState(false);
+  const loc = useMemo(() => buildUnitLocation({ data: dataFiles, orgId: unitFilter }), [dataFiles, unitFilter]);
+  if (!loc || (!loc.city && !loc.group)) return null;
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+      <div className="flex flex-wrap items-start gap-x-8 gap-y-2">
+        {loc.city && (
+          <div>
+            <div className="text-[10px] uppercase font-bold text-slate-400">Location</div>
+            <div className="text-sm font-semibold text-slate-800 flex items-center gap-1"><Icon name="MapPin" className="w-4 h-4 text-slate-400" />{loc.city}{loc.state ? `, ${loc.state}` : ''}</div>
+          </div>
+        )}
+        {loc.group && (
+          <div>
+            <div className="text-[10px] uppercase font-bold text-slate-400">Group</div>
+            <div className="text-sm font-semibold text-slate-800">{loc.group.label} <span className="font-normal text-slate-500">{loc.group.name}</span></div>
+          </div>
+        )}
+        {loc.group && (
+          <div>
+            <div className="text-[10px] uppercase font-bold text-slate-400">Group ES officer</div>
+            <div className="text-sm font-semibold text-slate-800">{loc.esOfficer ? loc.esOfficer.name : <span className="font-normal text-slate-400">None on file</span>}{loc.esOfficer && loc.esOfficer.assistant ? <span className="font-normal text-slate-500"> (assistant)</span> : null}</div>
+          </div>
+        )}
+        {loc.nearby.length > 0 && (
+          <button className="ml-auto text-xs text-blue-600 hover:underline self-center" onClick={() => setOpen(!open)}>
+            {open ? 'Hide' : 'Show'} {loc.nearbyTotal} unit{loc.nearbyTotal === 1 ? '' : 's'} within {loc.radius} miles
+          </button>
+        )}
+      </div>
+      {open && (
+        <table className="mt-3 w-full text-xs">
+          <thead><tr className="text-left text-slate-500 border-b"><th className="py-1 pr-3">Unit</th><th className="py-1 pr-3">City</th><th className="py-1 pr-3">Group</th><th className="py-1 text-right">Miles</th></tr></thead>
+          <tbody>
+            {loc.nearby.map(u => (
+              <tr key={u.orgId} className="border-b border-slate-50">
+                <td className="py-1 pr-3"><span className="font-mono">{u.label}</span> <span className="text-slate-500">{u.name}</span></td>
+                <td className="py-1 pr-3">{u.city}{u.state ? `, ${u.state}` : ''}</td>
+                <td className="py-1 pr-3 font-mono">{u.group || '–'}</td>
+                <td className="py-1 text-right">{u.miles}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {loc.nearbyTotal > loc.nearby.length && open && <div className="text-[11px] text-slate-400 mt-1">Showing the closest {loc.nearby.length} of {loc.nearbyTotal}.</div>}
+    </div>
+  );
+};
+
 function UnitOverviewSection({
   baseUnitStats,
   showAllDescendants,
@@ -2270,6 +2325,8 @@ function UnitOverviewSection({
           )}
         </div>
       </div>
+
+      <UnitLocationCard dataFiles={dataFiles} unitFilter={unitFilter} />
 
       {/* Dashboard Sections */}
       <div className="space-y-3">

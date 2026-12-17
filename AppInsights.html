@@ -204,9 +204,14 @@ const OperationsSection = ({ dataFiles, unitFilter, getDescendantOrgIds, onSelec
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           <InsightStat label="Units without a commander on file" value={people.commanders.missing} tone={people.commanders.missing ? 'rose' : 'green'} />
           <InsightStat label="Commanders in place under a year" value={people.commanders.newThisYear} tone="amber" />
+          <InsightStat label="Past a 3-year term" value={people.commanders.pastTerm} tone={people.commanders.pastTerm ? 'rose' : 'green'} />
+          <InsightStat label="Term ends within 6 months" value={people.commanders.endingSoon} tone={people.commanders.endingSoon ? 'amber' : 'green'} />
         </div>
+        <InsightCard title="Commander changeovers, next 12 months" note="Based on a 3-year term from the date assigned. Terms already past are listed first.">
+          <InsightTable rows={people.commanders.changeovers} empty="No command terms end in the next 12 months." maxHeight="max-h-72" columns={[{ label: 'Unit', key: 'label' }, { label: 'Commander', render: r => r.name || '–' }, { label: 'Term ends', render: r => fmtDate(r.termEnds), nowrap: true }, { label: 'Status', render: r => (r.termStatus === 'over' ? <span className="text-rose-600 font-semibold">Past term</span> : <span className="text-amber-600">{r.monthsLeft} mo left</span>) }]} />
+        </InsightCard>
         <InsightCard title="Commanders"><InsightTable rows={people.commanders.rows} maxHeight="max-h-[28rem]" columns={[{ label: 'Unit', key: 'label' }, { label: 'Commander', render: r => r.name || '–' }, { label: 'Since', render: r => fmtDate(r.assigned), nowrap: true },
-          { label: 'Months', right: true, render: r => (r.tenureMonths === null ? '–' : r.tenureMonths) }, { label: 'Issue', render: r => (r.issue ? <span className="text-rose-600">{r.issue}</span> : '') }]} /></InsightCard>
+          { label: 'Months', right: true, render: r => (r.tenureMonths === null ? '–' : r.tenureMonths) }, { label: 'Term ends', render: r => (r.termEnds ? <span className={r.termStatus === 'over' ? 'text-rose-600 font-semibold' : r.termStatus === 'ending' ? 'text-amber-600' : ''}>{fmtDate(r.termEnds)}</span> : '–'), nowrap: true }, { label: 'Issue', render: r => (r.issue ? <span className="text-rose-600">{r.issue}</span> : '') }]} /></InsightCard>
         <InsightCard title="Transfers, last 12 months (approved)"><InsightTable rows={people.transfers.units} columns={[{ label: 'Unit', key: 'label' }, { label: 'In', key: 'in', right: true }, { label: 'Out', key: 'out', right: true }, { label: 'Net', key: 'net', right: true }]} maxHeight="max-h-72" /></InsightCard>
         <InsightCard title="Recent transfers (last 2 years)"><InsightTable onRowClick={onSelectMember} rows={people.transfers.recent} columns={[{ label: 'Member', key: 'name' }, { label: 'Date', render: r => fmtDate(r.date), nowrap: true }, { label: 'From', key: 'from' }, { label: 'To', key: 'to' }]} /></InsightCard>
         <InsightCard title="Unit directory" note="Regular meeting time, next dated events and contacts on file.">

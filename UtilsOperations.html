@@ -7,6 +7,25 @@
 
 const OPS_ATTENDANCE_STREAK = 3; // consecutive unexcused absences that flag a member
 const OPS_CURRENCY_DAYS = 90;
+const OPS_COMMANDER_TERM_MONTHS = 36;      // a command term is typically 3 years
+const OPS_COMMANDER_WARNING_MONTHS = 6;    // flag terms that end within this many months
+
+/** Where a commander is in a 3-year term: 'over', 'ending' (within the warning window) or 'ok'. */
+const commanderTermInfo = (assigned, today = new Date()) => {
+  if (!assigned) return { termEnds: null, monthsLeft: null, termStatus: null };
+  const termEnds = new Date(assigned.getFullYear(), assigned.getMonth() + OPS_COMMANDER_TERM_MONTHS, assigned.getDate());
+  const monthsLeft = Math.floor((termEnds - today) / 86400000 / 30.4);
+  const termStatus = termEnds <= today ? 'over' : monthsLeft <= OPS_COMMANDER_WARNING_MONTHS ? 'ending' : 'ok';
+  return { termEnds, monthsLeft, termStatus };
+};
+
+/** Term details for one person's commander assignment at one unit (null when they don't command it). */
+const commanderTermFor = (commanders, capid, orgId, today = new Date()) => {
+  const c = (commanders || []).find(x => String(x.CAPID).trim() === String(capid).trim() && String(x.ORGID).trim() === String(orgId).trim());
+  if (!c) return null;
+  const assigned = parseDueDate(c.DateAsg);
+  return assigned ? { assigned, ...commanderTermInfo(assigned, today) } : null;
+};
 
 const opsPct = (num, den) => den ? Math.round(num / den * 1000) / 10 : null;
 const opsMonthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -70,6 +89,115 @@ const buildAttendance = ({ data, orgIds, unitLabel, today = new Date() }) => {
   return { months, units, atRisk };
 };
 
+/**
+ * One member's attendance log: every meeting they were listed on (newest first) plus the rates.
+ * Excused absences are shown but don't count against the rate, same as the unit figures.
+ */
+const buildMemberAttendance = ({ data, capid, today = new Date() }) => {
+  const id = String(capid || '').trim();
+  const mine = (data.attendanceAttendees || []).filter(a => String(a.CAPID).trim() === id);
+  if (!mine.length) return { log: [], counted: 0, present: 0, excused: 0, rate12: null, rate90: null, streak: 0 };
+  const meetings = new Map();
+  (data.attendanceMeetings || []).forEach(m => { meetings.set(String(m.AttendanceLogID), m); });
+  const log = [];
+  mine.forEach(a => {
+    const m = meetings.get(String(a.AttendanceLogID));
+    const date = m ? parseDueDate(m.StartDate) : null;
+    if (!date || date > today) return;
+    log.push({
+      date, orgId: String(m.ORGID).trim(), topic: String(m.Topics || '').trim(), location: String(m.Location || '').trim(),
+      present: insTruthy(a.Present), excused: insTruthy(a.Excused), uniform: insTruthy(a.Uniform)
+    });
+  });
+  log.sort((a, b) => b.date - a.date);
+  const rate = (rows) => { const c = rows.filter(r => !r.excused); return c.length ? opsPct(c.filter(r => r.present).length, c.length) : null; };
+  const yearAgo = new Date(today.getFullYear() - 1, today.getMonth(), today.getDate());
+  const ninety = new Date(today.getTime() - 90 * 86400000);
+  let streak = 0;
+  for (const r of log.filter(r => !r.excused)) { if (r.present) break; streak++; }
+  const counted = log.filter(r => !r.excused);
+  return {
+    log, counted: counted.length, present: counted.filter(r => r.present).length, excused: log.filter(r => r.excused).length,
+    rate12: rate(log.filter(r => r.date >= yearAgo)), rate90: rate(log.filter(r => r.date >= ninety)), streak
+  };
+};
+
+const OPS_NEARBY_MILES = 40;
+const OPS_OPERATING_TYPES = ['COMPOSITE', 'CADET', 'SENIOR', 'FLIGHT'];
+
+const opsMiles = (a, b) => {
+  const rad = (d) => d * Math.PI / 180;
+  const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(h));
+};
+
+/** One address per unit, preferring where it meets over the mailing address. */
+const opsUnitAddresses = (rows) => {
+  const rank = (a) => (String(a.Type).toUpperCase() === 'MEETING' ? 0 : String(a.Type).toUpperCase() === 'MAIL' ? 2 : 3) + (String(a.Priority).toUpperCase() === 'PRIMARY' ? 0 : 1);
+  const best = new Map();
+  (rows || []).forEach(a => {
+    const id = String(a.ORGID).trim();
+    if (!best.has(id) || rank(a) < rank(best.get(id))) best.set(id, a);
+  });
+  const out = new Map();
+  best.forEach((a, id) => {
+    const lat = parseFloat(a.Latitude), lon = parseFloat(a.Longitude);
+    out.set(id, {
+      city: String(a.City || '').trim(), state: String(a.State || '').trim(),
+      lat: Number.isFinite(lat) && Math.abs(lat) > 0.01 && Math.abs(lat) <= 90 ? lat : null,
+      lon: Number.isFinite(lon) && Math.abs(lon) > 0.01 && Math.abs(lon) <= 180 ? lon : null
+    });
+  });
+  return out;
+};
+
+/** Where a unit is: city, the group above it with its ES officer, and other units nearby. */
+const buildUnitLocation = ({ data, orgId, radius = OPS_NEARBY_MILES, limit = 10 }) => {
+  const orgs = new Map((data.organization || []).map(o => [String(o.ORGID).trim(), o]));
+  const addresses = opsUnitAddresses(data.orgAddresses);
+  const id = String(orgId || '').trim();
+  const org = orgs.get(id);
+  if (!org) return null;
+  const label = (o) => `${o.Region}-${o.Wing}-${String(o.Unit || '').replace(/^0+/, '').padStart(3, '0')}`;
+  const typeOf = (o) => String(o.Type || '').toUpperCase();
+
+  let group = typeOf(org) === 'GROUP' ? org : null;
+  for (let cur = org, guard = 0; !group && cur && guard++ < 10;) {
+    cur = orgs.get(String(cur.NextLevel || '').trim());
+    if (cur && typeOf(cur) === 'GROUP') group = cur;
+  }
+  let esOfficer = null;
+  if (group) {
+    const gid = String(group.ORGID).trim();
+    const duties = (data.duty || []).filter(d => String(d.ORGID).trim() === gid && /^(DIRECTOR OF EMERGENCY SERVICES|EMERGENCY SERVICES OFFICER)$/i.test(String(d.Duty || '').trim()))
+      .sort((a, b) => (a.Asst === '1') - (b.Asst === '1'));
+    const holder = duties.length ? (data.members || []).find(m => String(m.CAPID).trim() === String(duties[0].CAPID).trim()) : null;
+    if (holder) esOfficer = { capid: String(holder.CAPID), name: `${holder.Rank || ''} ${holder.NameLast}, ${holder.NameFirst}`.trim(), title: String(duties[0].Duty).trim(), assistant: duties[0].Asst === '1' };
+  }
+
+  const here = addresses.get(id) || null;
+  const nearby = [];
+  if (here && here.lat !== null && here.lon !== null) {
+    orgs.forEach((o, oid) => {
+      if (oid === id || !OPS_OPERATING_TYPES.includes(typeOf(o))) return;
+      const a = addresses.get(oid);
+      if (!a || a.lat === null || a.lon === null) return;
+      const miles = opsMiles(here, a);
+      if (miles > radius) return;
+      let g = null;
+      for (let cur = o, guard = 0; !g && cur && guard++ < 10;) { cur = orgs.get(String(cur.NextLevel || '').trim()); if (cur && typeOf(cur) === 'GROUP') g = cur; }
+      nearby.push({ orgId: oid, label: label(o), name: o.Name, city: a.city, state: a.state, miles: Math.round(miles), group: g ? label(g) : '' });
+    });
+    nearby.sort((a, b) => a.miles - b.miles);
+  }
+  return {
+    city: here ? here.city : '', state: here ? here.state : '',
+    group: group ? { orgId: String(group.ORGID).trim(), label: label(group), name: group.Name } : null,
+    esOfficer, nearby: nearby.slice(0, limit), nearbyTotal: nearby.length, radius
+  };
+};
+
 /** O-flights from the OFlight table (powered flights recorded for cadets) and the unit aircraft list. */
 const buildFlying = ({ data, orgIds, unitLabel, today = new Date() }) => {
   const scope = new Set(insScopeMembers(data, orgIds, 'CADET').map(m => String(m.CAPID)));
@@ -131,10 +259,19 @@ const buildCommanders = ({ data, orgIds, unitLabel, today = new Date() }) => {
       orgId, label: unitLabel(orgId), capid: c ? String(c.CAPID) : null,
       name: c ? `${c.Rank || ''} ${c.NameLast}, ${c.NameFirst}`.trim() : null,
       assigned, tenureMonths: assigned ? Math.floor(insDaysBetween(assigned, today) / 30.4) : null,
+      ...commanderTermInfo(assigned, today),
       issue: !c ? 'No commander on file' : (member && String(member.MbrStatus || '').toUpperCase() !== 'ACTIVE' ? 'Commander membership not active' : null)
     };
   }).sort((a, b) => insUnitNumber(a.label) - insUnitNumber(b.label));
-  return { rows, missing: rows.filter(r => !r.capid).length, newThisYear: rows.filter(r => r.tenureMonths !== null && r.tenureMonths < 12).length };
+  // Changeovers expected: terms that are over or end within the next 12 months, soonest first
+  const changeovers = rows.filter(r => r.termEnds && r.monthsLeft <= 12).sort((a, b) => a.termEnds - b.termEnds);
+  return {
+    rows, changeovers,
+    missing: rows.filter(r => !r.capid).length,
+    newThisYear: rows.filter(r => r.tenureMonths !== null && r.tenureMonths < 12).length,
+    pastTerm: rows.filter(r => r.termStatus === 'over').length,
+    endingSoon: rows.filter(r => r.termStatus === 'ending').length
+  };
 };
 
 /** Regular meeting time, upcoming dated events and contact points for each unit. */
@@ -204,6 +341,30 @@ const buildFleet = ({ data, orgIds, unitLabel, today = new Date() }) => {
     orgId, label: unitLabel(orgId), items: items.filter(e => String(e.ORGID).trim() === orgId).length
   })).sort((a, b) => insUnitNumber(a.label) - insUnitNumber(b.label));
   return { vehicles, equipment: { total: items.length, byStatus: countBy('status'), byType: countBy('noun').slice(0, 15), byUnit, flagged } };
+};
+
+/** Latest briefing completion per member: Map<capid, Date>. */
+const buildSafetyIndex = (rows, today = new Date()) => {
+  const last = new Map();
+  (rows || []).forEach(b => {
+    const done = parseDueDate(b.DateCompleted);
+    const capid = String(b.CAPID || '').trim();
+    if (!done || !capid || done > today) return;
+    if (!last.has(capid) || done > last.get(capid)) last.set(capid, done);
+  });
+  return last;
+};
+
+/**
+ * Safety briefing currency for the current calendar month.
+ * current = briefed this month; late = last briefing 90+ days ago (or never); due = not yet this month.
+ */
+const safetyStatusFor = (index, capid, today = new Date()) => {
+  const last = index ? index.get(String(capid || '').trim()) || null : null;
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  const state = last && last >= monthStart ? 'current'
+    : !last || last < new Date(today.getTime() - 90 * 86400000) ? 'late' : 'due';
+  return { state, last };
 };
 
 /** Monthly safety briefing participation and pilot currency (takeoffs/landings in the last 90 days). */
