@@ -13,6 +13,7 @@ const ESReadinessModal = ({
   isOpen,
   onClose,
   esAnalysis,
+  title,
   dataFiles,
   unitFilter
 }) => {
@@ -30,7 +31,7 @@ const ESReadinessModal = ({
   ];
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Emergency Services Readiness" maxWidthClass="max-w-6xl">
+    <Modal isOpen={isOpen} onClose={onClose} title={title || "Emergency Services Readiness"} maxWidthClass="max-w-6xl">
       {/* Tab Navigation */}
       <div className="flex gap-1 mb-4 overflow-x-auto pb-1 border-b border-slate-200">
         {tabs.map(tab => (

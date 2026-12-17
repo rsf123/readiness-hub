@@ -621,7 +621,8 @@ const ESTeamStatusIcon = ({ shortName, color, tooltip }) => {
  * ESTeamCapabilityCard - Card showing capability for a specific team type
  * Handles both team-based (fieldOps, aircrew, suas) and staffing-based (missionBase, command)
  */
-const ESTeamCapabilityCard = ({ team }) => {
+const ESTeamCapabilityCard = ({ team, onClick }) => {
+  const clickable = onClick ? { onClick, role: 'button', tabIndex: 0, onKeyDown: (e) => e.key === 'Enter' && onClick(), title: 'Show who is qualified' } : {};
   const colorStyles = {
     green: { bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-700', icon: 'text-emerald-600' },
     blue: { bg: 'bg-blue-50', border: 'border-blue-200', text: 'text-blue-700', icon: 'text-blue-600' },
@@ -634,7 +635,7 @@ const ESTeamCapabilityCard = ({ team }) => {
   // Staffing-based display (Mission Base, Command)
   if (team.isStaffing) {
     return (
-      <div className={`${style.bg} ${style.border} border rounded-lg p-3 transition-all hover:shadow-md`}>
+      <div {...clickable} className={`${style.bg} ${style.border} border rounded-lg p-3 transition-all hover:shadow-md ${onClick ? 'cursor-pointer' : ''}`}>
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
             <Icon name={team.icon || 'Users'} className={`w-4 h-4 ${style.icon}`} />
@@ -669,7 +670,7 @@ const ESTeamCapabilityCard = ({ team }) => {
 
   // Team-based display (standard)
   return (
-    <div className={`${style.bg} ${style.border} border rounded-lg p-3 transition-all hover:shadow-md`}>
+    <div {...clickable} className={`${style.bg} ${style.border} border rounded-lg p-3 transition-all hover:shadow-md ${onClick ? 'cursor-pointer' : ''}`}>
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
           <Icon name={team.icon || 'Users'} className={`w-4 h-4 ${style.icon}`} />
@@ -709,7 +710,7 @@ const ESTeamCapabilityCard = ({ team }) => {
 /**
  * FieldOpsCapabilityCard - Special card for combined Field Operations (Ground + UDF)
  */
-const FieldOpsCapabilityCard = ({ fieldOps }) => {
+const FieldOpsCapabilityCard = ({ fieldOps, onDrillDown }) => {
   const colorStyles = {
     green: { bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-700', icon: 'text-emerald-600' },
     blue: { bg: 'bg-blue-50', border: 'border-blue-200', text: 'text-blue-700', icon: 'text-blue-600' },
@@ -721,7 +722,11 @@ const FieldOpsCapabilityCard = ({ fieldOps }) => {
   const totalTeams = (fieldOps.groundTeamsFieldable || 0) + (fieldOps.udfTeamsFieldable || 0);
 
   return (
-    <div className={`${style.bg} ${style.border} border rounded-lg p-3 transition-all hover:shadow-md`}>
+    <div
+      onClick={onDrillDown ? () => onDrillDown(null) : undefined}
+      className={`${style.bg} ${style.border} border rounded-lg p-3 transition-all hover:shadow-md ${onDrillDown ? 'cursor-pointer' : ''}`}
+      title={onDrillDown ? 'Show who is qualified' : undefined}
+    >
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
           <Icon name={fieldOps.icon || 'Users'} className={`w-4 h-4 ${style.icon}`} />
@@ -750,7 +755,19 @@ const FieldOpsCapabilityCard = ({ fieldOps }) => {
       </div>
       {/* Personnel breakdown */}
       <div className="mt-2 pt-2 border-t border-slate-200/50 text-xs text-slate-500">
-        {fieldOps.positionCounts.GTL || 0} GTL • {fieldOps.positionCounts.GTM || 0} GTM • {fieldOps.positionCounts.UDF || 0} UDF
+        {[['GTL', 'GTL'], ['GTM', 'GTM'], ['UDF', 'UDF']].map(([key, label], i) => (
+          <React.Fragment key={key}>
+            {i > 0 && ' • '}
+            <button
+              type="button"
+              disabled={!onDrillDown}
+              onClick={(e) => { e.stopPropagation(); onDrillDown && onDrillDown(key); }}
+              className={onDrillDown ? 'hover:underline hover:text-slate-800' : ''}
+            >
+              {fieldOps.positionCounts[key] || 0} {label}
+            </button>
+          </React.Fragment>
+        ))}
       </div>
       {fieldOps.gaps && fieldOps.gaps.length > 0 && (
         <div className="mt-2 text-xs text-slate-600">
@@ -1062,7 +1079,7 @@ const ESEvaluatorCard = ({ evaluators }) => {
 /**
  * ESReadinessSection - Emergency Services readiness dashboard section
  */
-const ESReadinessSection = ({ esAnalysis, isExpanded, onToggle, onDeepDive }) => {
+const ESReadinessSection = ({ esAnalysis, isExpanded, onToggle, onDeepDive, onDrillDown }) => {
   if (!esAnalysis) return null;
 
   // Build field ops tooltip
@@ -1160,11 +1177,11 @@ const ESReadinessSection = ({ esAnalysis, isExpanded, onToggle, onDeepDive }) =>
             </HelpTooltip>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-            <FieldOpsCapabilityCard fieldOps={esAnalysis.teams.fieldOps} />
-            <ESTeamCapabilityCard team={esAnalysis.teams.aircrew} />
-            <ESTeamCapabilityCard team={esAnalysis.teams.suas} />
-            <ESTeamCapabilityCard team={esAnalysis.teams.missionBase} />
-            <ESTeamCapabilityCard team={esAnalysis.teams.command} />
+            <FieldOpsCapabilityCard fieldOps={esAnalysis.teams.fieldOps} onDrillDown={onDrillDown && ((prefix) => onDrillDown('fieldOps', prefix))} />
+            <ESTeamCapabilityCard team={esAnalysis.teams.aircrew} onClick={onDrillDown && (() => onDrillDown('aircrew'))} />
+            <ESTeamCapabilityCard team={esAnalysis.teams.suas} onClick={onDrillDown && (() => onDrillDown('suas'))} />
+            <ESTeamCapabilityCard team={esAnalysis.teams.missionBase} onClick={onDrillDown && (() => onDrillDown('missionBase'))} />
+            <ESTeamCapabilityCard team={esAnalysis.teams.command} onClick={onDrillDown && (() => onDrillDown('command'))} />
           </div>
         </div>
 
@@ -1225,7 +1242,7 @@ const ESReadinessSection = ({ esAnalysis, isExpanded, onToggle, onDeepDive }) =>
 /**
  * ESUnitComparisonTable - Shows ES readiness for subordinate units (aggregate view)
  */
-const ESUnitComparisonTable = ({ unitMetrics, getUnitName, sortConfig, onSort }) => {
+const ESUnitComparisonTable = ({ unitMetrics, getUnitName, sortConfig, onSort, onUnitClick }) => {
   const TeamDot = ({ color }) => {
     const colorStyles = {
       green: 'bg-emerald-500',
@@ -1273,7 +1290,9 @@ const ESUnitComparisonTable = ({ unitMetrics, getUnitName, sortConfig, onSort })
               return (
                 <tr
                   key={unit.orgId}
-                  className={`hover:bg-slate-50 transition-colors ${idx % 2 === 0 ? 'bg-white' : 'bg-slate-25'}`}
+                  onClick={onUnitClick ? () => onUnitClick(unit.orgId) : undefined}
+                  title={onUnitClick ? 'Show this unit\'s ES details' : undefined}
+                  className={`hover:bg-slate-50 transition-colors ${onUnitClick ? 'cursor-pointer hover:bg-blue-50' : ''} ${idx % 2 === 0 ? 'bg-white' : 'bg-slate-25'}`}
                 >
                   <td className="px-3 py-2">
                     <div className="font-medium text-slate-800 text-sm">{unitName}</div>
@@ -1805,7 +1824,8 @@ function UnitOverviewSection({
   dataFiles,
   // Modal handlers
   setRecruitingRetentionModal,
-  setESReadinessModal
+  setESReadinessModal,
+  setESDrillDown
 }) {
   const [expandedSection, setExpandedSection] = useState(null);
   const [timeRange, setTimeRange] = useState(12); // Default 12 months
@@ -2483,6 +2503,17 @@ function UnitOverviewSection({
             isExpanded={expandedSection === 'emergency-services'}
             onToggle={handleToggleSection}
             onDeepDive={() => setESReadinessModal && setESReadinessModal({ isOpen: true, analysis: esAnalysis })}
+            onDrillDown={setESDrillDown && ((teamKey, prefix) => {
+              const team = esAnalysis.teams[teamKey];
+              const labels = { fieldOps: 'Field Operations', aircrew: 'Aircrew', suas: 'sUAS', missionBase: 'Mission Base', command: 'Command' };
+              setESDrillDown({
+                isOpen: true,
+                title: prefix ? `${labels[teamKey]}: ${prefix}` : labels[teamKey],
+                subtitle: getUnitName(unitFilter),
+                members: esMembersFor(team, prefix ? [prefix] : null),
+                highlight: prefix ? [prefix] : null
+              });
+            })}
           />
         )}
 
@@ -2502,6 +2533,11 @@ function UnitOverviewSection({
                 getUnitName={getUnitName}
                 sortConfig={esTableSortConfig}
                 onSort={handleESTableSort}
+                onUnitClick={setESReadinessModal && ((orgId) => setESReadinessModal({
+                  isOpen: true,
+                  title: `Emergency Services Readiness: ${getUnitName(orgId)}`,
+                  analysis: esUnitAnalysisService.analyzeUnit(orgId, { includeDescendants: false })
+                }))}
               />
             </div>
           </div>
