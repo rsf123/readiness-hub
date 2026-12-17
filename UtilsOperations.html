@@ -70,6 +70,82 @@ const buildAttendance = ({ data, orgIds, unitLabel, today = new Date() }) => {
   return { months, units, atRisk };
 };
 
+const OPS_NEARBY_MILES = 40;
+const OPS_OPERATING_TYPES = ['COMPOSITE', 'CADET', 'SENIOR', 'FLIGHT'];
+
+const opsMiles = (a, b) => {
+  const rad = (d) => d * Math.PI / 180;
+  const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(h));
+};
+
+/** One address per unit, preferring where it meets over the mailing address. */
+const opsUnitAddresses = (rows) => {
+  const rank = (a) => (String(a.Type).toUpperCase() === 'MEETING' ? 0 : String(a.Type).toUpperCase() === 'MAIL' ? 2 : 3) + (String(a.Priority).toUpperCase() === 'PRIMARY' ? 0 : 1);
+  const best = new Map();
+  (rows || []).forEach(a => {
+    const id = String(a.ORGID).trim();
+    if (!best.has(id) || rank(a) < rank(best.get(id))) best.set(id, a);
+  });
+  const out = new Map();
+  best.forEach((a, id) => {
+    const lat = parseFloat(a.Latitude), lon = parseFloat(a.Longitude);
+    out.set(id, {
+      city: String(a.City || '').trim(), state: String(a.State || '').trim(),
+      lat: Number.isFinite(lat) && Math.abs(lat) > 0.01 && Math.abs(lat) <= 90 ? lat : null,
+      lon: Number.isFinite(lon) && Math.abs(lon) > 0.01 && Math.abs(lon) <= 180 ? lon : null
+    });
+  });
+  return out;
+};
+
+/** Where a unit is: city, the group above it with its ES officer, and other units nearby. */
+const buildUnitLocation = ({ data, orgId, radius = OPS_NEARBY_MILES, limit = 10 }) => {
+  const orgs = new Map((data.organization || []).map(o => [String(o.ORGID).trim(), o]));
+  const addresses = opsUnitAddresses(data.orgAddresses);
+  const id = String(orgId || '').trim();
+  const org = orgs.get(id);
+  if (!org) return null;
+  const label = (o) => `${o.Region}-${o.Wing}-${String(o.Unit || '').replace(/^0+/, '').padStart(3, '0')}`;
+  const typeOf = (o) => String(o.Type || '').toUpperCase();
+
+  let group = typeOf(org) === 'GROUP' ? org : null;
+  for (let cur = org, guard = 0; !group && cur && guard++ < 10;) {
+    cur = orgs.get(String(cur.NextLevel || '').trim());
+    if (cur && typeOf(cur) === 'GROUP') group = cur;
+  }
+  let esOfficer = null;
+  if (group) {
+    const gid = String(group.ORGID).trim();
+    const duties = (data.duty || []).filter(d => String(d.ORGID).trim() === gid && /^(DIRECTOR OF EMERGENCY SERVICES|EMERGENCY SERVICES OFFICER)$/i.test(String(d.Duty || '').trim()))
+      .sort((a, b) => (a.Asst === '1') - (b.Asst === '1'));
+    const holder = duties.length ? (data.members || []).find(m => String(m.CAPID).trim() === String(duties[0].CAPID).trim()) : null;
+    if (holder) esOfficer = { capid: String(holder.CAPID), name: `${holder.Rank || ''} ${holder.NameLast}, ${holder.NameFirst}`.trim(), title: String(duties[0].Duty).trim(), assistant: duties[0].Asst === '1' };
+  }
+
+  const here = addresses.get(id) || null;
+  const nearby = [];
+  if (here && here.lat !== null && here.lon !== null) {
+    orgs.forEach((o, oid) => {
+      if (oid === id || !OPS_OPERATING_TYPES.includes(typeOf(o))) return;
+      const a = addresses.get(oid);
+      if (!a || a.lat === null || a.lon === null) return;
+      const miles = opsMiles(here, a);
+      if (miles > radius) return;
+      let g = null;
+      for (let cur = o, guard = 0; !g && cur && guard++ < 10;) { cur = orgs.get(String(cur.NextLevel || '').trim()); if (cur && typeOf(cur) === 'GROUP') g = cur; }
+      nearby.push({ orgId: oid, label: label(o), name: o.Name, city: a.city, state: a.state, miles: Math.round(miles), group: g ? label(g) : '' });
+    });
+    nearby.sort((a, b) => a.miles - b.miles);
+  }
+  return {
+    city: here ? here.city : '', state: here ? here.state : '',
+    group: group ? { orgId: String(group.ORGID).trim(), label: label(group), name: group.Name } : null,
+    esOfficer, nearby: nearby.slice(0, limit), nearbyTotal: nearby.length, radius
+  };
+};
+
 /** O-flights from the OFlight table (powered flights recorded for cadets) and the unit aircraft list. */
 const buildFlying = ({ data, orgIds, unitLabel, today = new Date() }) => {
   const scope = new Set(insScopeMembers(data, orgIds, 'CADET').map(m => String(m.CAPID)));

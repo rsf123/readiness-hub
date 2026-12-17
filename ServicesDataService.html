@@ -127,7 +127,7 @@ function createDataService() {
     cadetDuty: [], seniorLevels: [], committees: [], contacts: [],
     cadetRank: [], cadetAchv: [], cadetAchvAprs: [], cadetAchvFullReport: [],
     cadetPhase: [], cadetAwards: [], cadetHFZ: [], cadetActivities: [],
-    training: [], seniorAwards: [], oFlights: [], orgStats: [], safetyMonthly: [], attendanceMeetings: [], attendanceAttendees: [], transfers: [], commanders: [], orgMeetings: [], orgContacts: [], squadronOfMerit: [], aircraft: [], vehicles: [], vehicleUsage: [], vehicleMaintenance: [], equipment: [], property: [], memberCurrency: [],
+    training: [], seniorAwards: [], oFlights: [], orgStats: [], safetyMonthly: [], attendanceMeetings: [], attendanceAttendees: [], transfers: [], commanders: [], orgMeetings: [], orgContacts: [], orgAddresses: [], squadronOfMerit: [], aircraft: [], vehicles: [], vehicleUsage: [], vehicleMaintenance: [], equipment: [], property: [], memberCurrency: [],
     // ES Member Data
     esMbrAchievements: [], esMbrTasks: [],
     // VOLU Instructor Data
@@ -223,6 +223,7 @@ function createDataService() {
       commanders: parseCSV(payload?.data?.commanders) || [],
       orgMeetings: parseCSV(payload?.data?.orgMeetings) || [],
       orgContacts: parseCSV(payload?.data?.orgContacts) || [],
+      orgAddresses: parseCSV(payload?.data?.orgAddresses) || [],
       squadronOfMerit: parseCSV(payload?.data?.squadronOfMerit) || [],
       aircraft: parseCSV(payload?.data?.aircraft) || [],
       vehicles: parseCSV(payload?.data?.vehicles) || [],

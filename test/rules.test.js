@@ -351,3 +351,27 @@ test('skills evaluator: holding a higher qualification that requires it counts t
   const training = seService([qual('124', '01/23/2003', fresh), qual('70', fresh, fresh), qual('69', '01/10/2020', '01/10/2020', 'TRAINING')]);
   assert.equal(level(training, '70'), null);
 });
+
+test('unit location: city, group, group ES officer and nearby units by distance', () => {
+  const o = (ORGID, Unit, Type, NextLevel) => ({ ORGID, Region: 'NER', Wing: 'RI', Unit, Type, NextLevel, Name: `Unit ${Unit}` });
+  const a = (ORGID, Type, City, Latitude, Longitude, Priority = 'PRIMARY') => ({ ORGID, Type, Priority, City, State: 'RI', Latitude, Longitude });
+  const data = {
+    organization: [o('1', '001', 'WING', ''), o('2', '010', 'GROUP', '1'), o('3', '011', 'COMPOSITE', '2'), o('4', '012', 'COMPOSITE', '2'), o('5', '013', 'COMPOSITE', '2'), o('6', '014', 'COMPOSITE', '1')],
+    orgAddresses: [
+      a('3', 'MAIL', 'Mailtown', '0', '0'), a('3', 'MEETING', 'Providence', '41.82', '-71.41'),
+      a('4', 'MEETING', 'Cranston', '41.78', '-71.44'),                     // a few miles away
+      a('5', 'MEETING', 'Far Away', '35.00', '-80.00'),                     // too far
+      a('6', 'MEETING', 'Warwick', '41.70', '-71.46'),                      // ~9 mi, other chain
+    ],
+    members: [{ CAPID: '9', Rank: 'Maj', NameLast: 'Smith', NameFirst: 'Pat' }],
+    duty: [{ CAPID: '9', Duty: 'Emergency Services Officer', Asst: '0', ORGID: '2' }]
+  };
+  const loc = context.buildUnitLocation({ data, orgId: '3' });
+  assert.equal(loc.city, 'Providence');
+  assert.equal(loc.group.label, 'NER-RI-010');
+  assert.equal(loc.esOfficer.name, 'Maj Smith, Pat');
+  assert.deepEqual(Array.from(loc.nearby.map(n => n.label)), ['NER-RI-012', 'NER-RI-014']);
+  assert.equal(loc.nearby[1].group, '');             // unit 014 reports to the wing directly
+  assert.equal(context.buildUnitLocation({ data, orgId: '999' }), null);
+  assert.equal(context.buildUnitLocation({ data: { ...data, orgAddresses: [] }, orgId: '3' }).nearby.length, 0);
+});
