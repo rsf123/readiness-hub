@@ -367,6 +367,7 @@ function syncDriveToSheet() {
     'Commanders': { cat: 'data', key: 'commanders', priority: 42 },
     'OrgMeetings': { cat: 'data', key: 'orgMeetings', priority: 43 },
     'OrgContact': { cat: 'data', key: 'orgContacts', priority: 44 },
+    'OrgAddresses': { cat: 'data', key: 'orgAddresses', priority: 45 },
     'OrgSquadron_Of_Merit': { cat: 'data', key: 'squadronOfMerit', priority: 45 },
     'aircraft': { cat: 'data', key: 'aircraft', priority: 46 },
     'vehicles': { cat: 'data', key: 'vehicles', priority: 47 },
