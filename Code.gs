@@ -360,6 +360,7 @@ function syncDriveToSheet() {
     'SeniorAwards': { cat: 'data', key: 'seniorAwards', priority: 31 },
     'OFlight': { cat: 'data', key: 'oFlights', priority: 32 },
     'ORGStatistics': { cat: 'data', key: 'orgStats', priority: 33 },
+    'SafetyBriefingsMonthly': { cat: 'data', key: 'safetyMonthly', priority: 37 },
     'PL_VolUInstructors': { cat: 'data', key: 'voluInstructors', priority: 34 },
     'GoogleAdoptionStats': { cat: 'data', key: 'googleAdoption', priority: 35 },
     'GoogleAdoptionUsers': { cat: 'data', key: 'googleAdoptionUsers', priority: 36 }

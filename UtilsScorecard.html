@@ -1,0 +1,271 @@
+<script type="text/babel">
+/**
+ * UtilsScorecard.html
+ *
+ * Builds the wing scorecard (membership, awards, safety, Cadet Protection, TLC, levels, ES qualification counts)
+ * from CAPWATCH tables. Pure functions: everything the page shows can be tested without the UI.
+ *
+ * CAPWATCH is a snapshot, so past months are rebuilt from the dates on each record. That is exact for anything that
+ * still exists in the file and misses people who have since left. Metrics that can't be rebuilt (Cadet Protection,
+ * TLC) are saved each month the page is opened and shown from those saved values afterwards.
+ */
+
+const SC_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// Scorecard row -> CAPWATCH achievement ids. IC counts any level; pilots use the airplane qualification.
+const SC_ES_ROWS = [
+  { label: 'IC (any level)', ids: ['61', '125', '128'] },
+  { label: 'Mission Pilots', ids: ['57'] },
+  { label: 'Observers', ids: ['81'] },
+  { label: 'Mission Scanners', ids: ['55'] },
+  { label: 'Airborne Photographers', ids: ['193'] },
+  { label: 'Ground Team Leaders', ids: ['69'] },
+  { label: 'Mission Chaplains', ids: ['79'] },
+  { label: 'Instructor Pilots', ids: ['59'] },
+  { label: 'VFR Pilots', ids: ['44'] },
+  { label: 'Check Pilots', ids: ['60'] },
+  { label: 'Mission Check Pilots', ids: ['90'] },
+  { label: 'AOBD', ids: ['67'] },
+  { label: 'CUL', ids: ['75'] },
+  { label: 'FASC', ids: ['66'] },
+  { label: 'FLM', ids: ['74'] },
+  { label: 'FLS', ids: ['73'] },
+  { label: 'GBD', ids: ['68'] },
+  { label: 'GTM3', ids: ['70'] },
+  { label: 'LSC', ids: ['65'] },
+  { label: 'MRO', ids: ['76'] },
+  { label: 'MSA', ids: ['80'] },
+  { label: 'MSO', ids: ['77'] },
+  { label: 'OSC', ids: ['63'] },
+  { label: 'PIO', ids: ['72'] },
+  { label: 'PSC', ids: ['64'] },
+  { label: 'TMP', ids: ['56'] },
+  { label: 'UDF', ids: ['71'] }
+];
+
+const scMemberKind = (m) => {
+  const type = String(m.Type || m.TYPE || '').toUpperCase();
+  if (type === 'CADET') return 'cadet';
+  if (type === 'SENIOR' || type === 'LIFE') return 'senior';
+  return null;
+};
+
+const scMonthEnd = (year, month) => new Date(year, month + 1, 0, 23, 59, 59);
+const scYm = (year, month) => `${year}-${String(month + 1).padStart(2, '0')}`;
+const scRound1 = (n) => Math.round(n * 10) / 10;
+
+/** Was this member on the rolls at `at`? Past dates use Joined/Expiration; now uses the current status. */
+const scActiveAt = (member, at, today) => {
+  const joined = parseDueDate(member.Joined);
+  if (joined && joined > at) return false;
+  if (at >= today) return String(member.MbrStatus || '').toUpperCase() === 'ACTIVE';
+  const expires = parseDueDate(member.Expiration);
+  return !expires || expires >= at;
+};
+
+const scUnitNumber = (label) => Number((String(label).match(/(\d+)$/) || [0, 0])[1]);
+
+/**
+ * @param data      CAPWATCH tables: members, organization, seniorAwards, tracks, esMbrAchievements, safetyMonthly, orgStats
+ * @param orgIds    units in scope (the selected unit and everything under it)
+ * @param live      current-only metrics supplied by the app: { seniors (processed, with levelsProgress), cadetProtectionExpired(member), tlcQualified(member) }
+ * @param snapshots values saved in earlier months: { 'YYYY-MM': { 'section|row': number } }
+ * @returns { sections, snapshotsToSave }
+ */
+const buildScorecard = ({ data, orgIds, year, today = new Date(), unitLabel, live = {}, snapshots = {} }) => {
+  const scope = new Set(orgIds.map(id => String(id).trim()));
+  const members = (data.members || []).filter(m => scope.has(String(m.ORGID || '').trim()));
+  const byCapid = new Map(members.map(m => [String(m.CAPID), m]));
+  const label = (orgId) => (unitLabel ? unitLabel(orgId) : String(orgId));
+
+  // Rows: every unit in scope that has members, in unit-number order
+  const unitIds = [...new Set(members.map(m => String(m.ORGID).trim()))]
+    .sort((a, b) => scUnitNumber(label(a)) - scUnitNumber(label(b)));
+
+  const currentMonth = today.getFullYear() === year ? today.getMonth() : (year < today.getFullYear() ? 11 : -1);
+  const monthRange = SC_MONTHS.map((_, i) => i);
+  const snapshotsToSave = {};
+
+  // Exact month-end counts that CAP publishes (through the previous year)
+  const published = new Map();
+  (data.orgStats || []).forEach(r => {
+    if (String(r.CntType || '').trim().toUpperCase() !== 'TOTAL') return;
+    const date = parseDueDate(r.CntDate);
+    const kind = String(r.MbrType || '').trim().toUpperCase() === 'CADET' ? 'cadet' : String(r.MbrType || '').trim().toUpperCase() === 'SENIOR' ? 'senior' : null;
+    if (!date || !kind) return;
+    published.set(`${String(r.ORGID).trim()}|${kind}|${scYm(date.getFullYear(), date.getMonth())}`, Number(r.Quantity) || 0);
+  });
+
+  const monthly = (fn) => monthRange.map(m => (m > currentMonth ? null : fn(m, scMonthEnd(year, m))));
+  const total = (values) => values.every(v => v === null) ? null : values.reduce((a, v) => a + (v || 0), 0);
+  const sumCells = (rows) => monthRange.map(m => rows.every(r => r.cells[m] === null) ? null : rows.reduce((a, r) => a + (r.cells[m] || 0), 0));
+
+  // ---- Membership -------------------------------------------------------------------------------------------
+  const activeCount = (orgId, kinds, m, eom) => {
+    const hasPublished = kinds.every(k => published.has(`${orgId}|${k}|${scYm(year, m)}`));
+    if (hasPublished) return kinds.reduce((a, k) => a + published.get(`${orgId}|${k}|${scYm(year, m)}`), 0);
+    return members.filter(x => String(x.ORGID).trim() === orgId && kinds.includes(scMemberKind(x)) && scActiveAt(x, eom, today)).length;
+  };
+  const membershipSection = (id, title, kinds) => {
+    const rows = unitIds.map(orgId => ({ label: label(orgId), cells: monthly((m, eom) => activeCount(orgId, kinds, m, eom)) }));
+    return { id, title, columns: SC_MONTHS, fmt: 'int', rows: [...rows, { label: 'Total', total: true, cells: sumCells(rows) }] };
+  };
+  const overall = {
+    id: 'membership-overall', title: 'Membership: Overall', columns: SC_MONTHS, fmt: 'int',
+    rows: ['senior', 'cadet'].map(kind => ({
+      label: kind === 'senior' ? 'Seniors' : 'Cadets',
+      cells: monthly((m, eom) => unitIds.reduce((a, orgId) => a + activeCount(orgId, [kind], m, eom), 0))
+    }))
+  };
+  overall.rows.push({ label: 'Total', total: true, cells: sumCells(overall.rows) });
+
+  // ---- Aerospace education ----------------------------------------------------------------------------------
+  const seniorsAt = (orgId, eom) => members.filter(x => (orgId === null || String(x.ORGID).trim() === orgId) && scMemberKind(x) === 'senior' && scActiveAt(x, eom, today));
+  const yeagerDates = new Map();
+  (data.seniorAwards || []).filter(a => String(a.Award || '').trim().toUpperCase() === 'YEAGER').forEach(a => {
+    const date = parseDueDate(a.Completed);
+    const capid = String(a.CAPID);
+    if (date && (!yeagerDates.has(capid) || date < yeagerDates.get(capid))) yeagerDates.set(capid, date);
+  });
+  const yeagerCell = (orgId, eom) => {
+    const seniors = seniorsAt(orgId, eom);
+    if (!seniors.length) return null;
+    const holders = seniors.filter(s => yeagerDates.has(String(s.CAPID)) && yeagerDates.get(String(s.CAPID)) <= eom).length;
+    return scRound1(holders / seniors.length * 100);
+  };
+  const yeagerSection = {
+    id: 'yeager', title: 'Aerospace Education: Yeager Award (% of seniors)', columns: SC_MONTHS, fmt: 'pct', goal: '100%',
+    rows: [...unitIds.map(orgId => ({ label: label(orgId), cells: monthly((m, eom) => yeagerCell(orgId, eom)) })),
+           { label: 'Total', total: true, cells: monthly((m, eom) => yeagerCell(null, eom)) }]
+  };
+
+  const masterDates = new Map();
+  (data.tracks || []).filter(t => String(t.Track || '').trim().toUpperCase() === 'AEROSPACE' && String(t.TrackLevel || '').trim().toUpperCase() === 'MASTER').forEach(t => {
+    masterDates.set(String(t.CAPID), parseDueDate(t.Completed) || parseDueDate(t.DateMod) || new Date(1900, 0, 1));
+  });
+  const masterCell = (orgId, eom) => seniorsAt(orgId, eom).filter(s => masterDates.has(String(s.CAPID)) && masterDates.get(String(s.CAPID)) <= eom).length;
+  const masterRows = unitIds.map(orgId => ({ label: label(orgId), cells: monthly((m, eom) => masterCell(orgId, eom)) }));
+  const masterSection = {
+    id: 'master', title: 'Aerospace Education: Master Ratings (seniors)', columns: SC_MONTHS, fmt: 'int',
+    rows: [...masterRows, { label: 'Total', total: true, cells: sumCells(masterRows) }]
+  };
+
+  // ---- Safety education: share of members with a briefing completed that month --------------------------------
+  const briefingMonths = new Map();
+  (data.safetyMonthly || []).forEach(b => {
+    const date = parseDueDate(b.DateCompleted);
+    const capid = String(b.CAPID);
+    if (!date || !byCapid.has(capid)) return;
+    const key = scYm(date.getFullYear(), date.getMonth());
+    if (!briefingMonths.has(key)) briefingMonths.set(key, new Set());
+    briefingMonths.get(key).add(capid);
+  });
+  const safetyCell = (orgId, m, eom) => {
+    const active = members.filter(x => (orgId === null || String(x.ORGID).trim() === orgId) && scMemberKind(x) && scActiveAt(x, eom, today));
+    if (!active.length) return null;
+    const done = briefingMonths.get(scYm(year, m)) || new Set();
+    return scRound1(active.filter(x => done.has(String(x.CAPID))).length / active.length * 100);
+  };
+  const safetySection = {
+    id: 'safety', title: 'Safety Education Participation (% of members)', columns: SC_MONTHS, fmt: 'pct',
+    rows: [...unitIds.map(orgId => ({ label: label(orgId), cells: monthly((m, eom) => safetyCell(orgId, m, eom)) })),
+           { label: 'Total', total: true, cells: monthly((m, eom) => safetyCell(null, m, eom)) }]
+  };
+
+  // ---- Operations: ES qualification counts across the scope ---------------------------------------------------
+  const quals = new Map();
+  (data.esMbrAchievements || []).forEach(q => {
+    const capid = String(q.CAPID);
+    if (!byCapid.has(capid)) return;
+    if (!quals.has(capid)) quals.set(capid, []);
+    quals.get(capid).push(q);
+  });
+  const holdsAt = (capid, ids, eom) => (quals.get(capid) || []).some(q => {
+    if (!ids.includes(String(q.AchvID))) return false;
+    const status = String(q.Status || '').toUpperCase();
+    const expires = parseDueDate(q.Expiration);
+    if (eom >= today) return status === 'ACTIVE' && (!expires || expires >= today);
+    if (status !== 'ACTIVE' && status !== 'EXPIRED') return false;
+    const earned = parseDueDate(q.Completed) || parseDueDate(q.OriginallyAccomplished);
+    return earned && earned <= eom && (!expires || expires >= eom);
+  });
+  const esSection = {
+    id: 'es-quals', title: 'Operations: ES Qualifications (members holding each)', columns: SC_MONTHS, fmt: 'int',
+    rows: SC_ES_ROWS.map(row => ({
+      label: row.label,
+      cells: monthly((m, eom) => members.filter(x => scMemberKind(x) && scActiveAt(x, eom, today) && holdsAt(String(x.CAPID), row.ids, eom)).length)
+    }))
+  };
+
+  // ---- Current-only metrics: shown live for this month, from saved values for past months ----------------------
+  const savedRow = (sectionId, rowLabel, liveValue) => monthRange.map(m => {
+    if (m > currentMonth) return null;
+    const ym = scYm(year, m);
+    const key = `${sectionId}|${rowLabel}`;
+    if (m === currentMonth && year === today.getFullYear()) {
+      if (liveValue === null) return null;
+      (snapshotsToSave[ym] = snapshotsToSave[ym] || {})[key] = liveValue;
+      return liveValue;
+    }
+    const saved = snapshots[ym] ? snapshots[ym][key] : undefined;
+    return saved === undefined ? null : saved;
+  });
+  const liveSection = (id, title, fmt, count, goal) => {
+    const rows = unitIds.map(orgId => ({
+      label: label(orgId),
+      cells: savedRow(id, label(orgId), count ? members.filter(x => String(x.ORGID).trim() === orgId && count(x)).length : null)
+    }));
+    return { id, title, columns: SC_MONTHS, fmt, goal, savedByApp: true, rows: [...rows, { label: 'Total', total: true, cells: sumCells(rows) }] };
+  };
+  const sections = [overall, membershipSection('membership-seniors', 'Membership: Seniors', ['senior']), membershipSection('membership-cadets', 'Membership: Cadets', ['cadet']), yeagerSection, masterSection];
+
+  if (live.cadetProtectionExpired) {
+    sections.push(liveSection('cpp-expired', 'Cadet Protection: expired or never taken', 'int', x => !!scMemberKind(x) && live.cadetProtectionExpired(x), '0'));
+  }
+  if (live.tlcQualified) {
+    sections.push(liveSection('tlc', 'Seniors with TLC (current or due soon)', 'int', x => scMemberKind(x) === 'senior' && live.tlcQualified(x), '3+'));
+  }
+  sections.push(safetySection, esSection);
+
+  // ---- Education & Training levels: start of the fiscal year vs now ------------------------------------------
+  if (live.seniors) {
+    const fyStart = new Date(today.getMonth() >= 9 ? today.getFullYear() : today.getFullYear() - 1, 9, 1);
+    const levelDone = (member, level, at) => {
+      const parts = level === 2 ? ['L2P1', 'L2P2'] : ['L' + level];
+      const progress = parts.map(id => member.levelsProgress && member.levelsProgress[id]);
+      if (progress.some(p => !p || p.status !== 'completed')) return false;
+      const dates = progress.map(p => parseDueDate(p.date)).filter(Boolean);
+      return at === null || dates.length === 0 || Math.max(...dates) <= at;
+    };
+    const seniorsProcessed = live.seniors.filter(s => scope.has(String(s.ORGID || '').trim()));
+    const levelRow = (orgId) => {
+      const mine = seniorsProcessed.filter(s => orgId === null || String(s.ORGID).trim() === orgId);
+      const start = mine.filter(s => scActiveAt(s, fyStart, today));
+      const cells = [start.length, ...[1, 2, 3, 4, 5].map(l => start.filter(s => levelDone(s, l, fyStart)).length),
+                     mine.length, ...[1, 2, 3, 4, 5].map(l => mine.filter(s => levelDone(s, l, null)).length)];
+      return cells;
+    };
+    const levelRows = unitIds.map(orgId => ({ label: label(orgId), cells: levelRow(orgId) }));
+    sections.push({
+      id: 'levels', title: `Education & Training: Levels (start = ${fyStart.toLocaleDateString('en-US')})`, fmt: 'int',
+      columns: ['Start', 'L1', 'L2', 'L3', 'L4', 'L5', 'Now', 'L1', 'L2', 'L3', 'L4', 'L5'],
+      groups: [{ label: 'Start of fiscal year', span: 6 }, { label: 'Current', span: 6 }],
+      rows: [...levelRows, { label: 'Total', total: true, cells: levelRow(null) }]
+    });
+  }
+
+  return { year, sections, snapshotsToSave };
+};
+
+const scorecardCsv = (sections) => {
+  const quote = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [];
+  sections.forEach(section => {
+    lines.push(quote(section.title));
+    lines.push(['', ...section.columns].map(quote).join(','));
+    section.rows.forEach(row => lines.push([row.label, ...row.cells.map(c => c === null ? '' : c)].map(quote).join(',')));
+    lines.push('');
+  });
+  return lines.join('\n');
+};
+</script>

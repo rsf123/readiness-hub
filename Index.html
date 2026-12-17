@@ -49,6 +49,7 @@
     <?!= include('UtilsDateHelpers') ?>
     <?!= include('UtilsCadetHelpers') ?>
     <?!= include('UtilsDueDates') ?>
+    <?!= include('UtilsScorecard') ?>
 
     <!-- SERVICES (depend on utils & config) -->
     <?!= include('ServicesESDataService') ?>
@@ -85,6 +86,7 @@
     <!-- APP SECTIONS (depend on everything) -->
     <?!= include('AppHome') ?>
     <?!= include('AppUpcomingDueDates') ?>
+    <?!= include('AppScorecard') ?>
     <?!= include('AppUnitOverview') ?>
     <?!= include('AppSeniorDashboard') ?>
     <?!= include('AppCadetDashboard') ?>
@@ -173,6 +175,7 @@
           { id: 'senior', label: 'Senior Dashboard' },
           { id: 'cadet', label: 'Cadet Dashboard' },
           { id: 'reports', label: 'Reports' },
+          { id: 'scorecard', label: 'Scorecard' },
           { id: 'org', label: 'Org Chart' },
         ];
 
@@ -7640,6 +7643,17 @@
                 setSelectedTaskMembers, selectedTaskMembers, getMemberEmail, LEVEL_DISPLAY_MAP,
                 setSelectedMemberTaskDetails, selectedMemberTaskDetails, isMobile
               }} />}
+
+              {activeTab === 'scorecard' && (
+                <ScorecardSection
+                  dataFiles={dataFiles}
+                  dataService={dataService}
+                  unitFilter={unitFilter}
+                  getDescendantOrgIds={getDescendantOrgIds}
+                  getCadetProtectionStatus={getCadetProtectionStatus}
+                  getTlcStatus={getTlcStatus}
+                />
+              )}
 
               {activeTab === 'org' && <OrgChartSection {...{
                 orgChartData, expandedSections, setExpandedSections, showCommandChainOnly,
