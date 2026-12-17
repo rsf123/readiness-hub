@@ -77,6 +77,51 @@ const SKILLS_EVALUATOR_LABEL = {
   appointed: 'Appointed Skills Evaluator',
   eligible: 'Eligible to be a Skills Evaluator (not appointed)'
 };
+// Latest safety briefing date per member (Map), provided once at the app root
+const SafetyContext = React.createContext(null);
+
+const SAFETY_STYLES = {
+  current: { cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', label: 'Safety' },
+  due:     { cls: 'bg-amber-50 text-amber-700 border-amber-200', label: 'Safety due' },
+  late:    { cls: 'bg-rose-50 text-rose-700 border-rose-200', label: 'Safety late' }
+};
+
+const safetyTitle = (status) => {
+  const last = status.last ? status.last.toLocaleDateString() : null;
+  if (status.state === 'current') return `Monthly safety briefing completed ${last}`;
+  if (status.state === 'due') return `No safety briefing yet this month (last: ${last})`;
+  return last ? `No safety briefing in 90+ days (last: ${last})` : 'No safety briefing on record';
+};
+
+const SafetyBadge = ({ capid, className = '' }) => {
+  const index = React.useContext(SafetyContext);
+  if (!index) return null;
+  const status = safetyStatusFor(index, capid);
+  const style = SAFETY_STYLES[status.state];
+  return (
+    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${style.cls} ${className}`} title={safetyTitle(status)}>
+      <Icon name="ShieldCheck" className="w-3 h-3" />{style.label}
+    </span>
+  );
+};
+
+// Share of a group of members briefed this month
+const SafetyUnitStat = ({ members }) => {
+  const index = React.useContext(SafetyContext);
+  if (!index || !members || !members.length) return null;
+  const done = members.filter(m => safetyStatusFor(index, m.CAPID).state === 'current').length;
+  const pct = Math.round(done / members.length * 100);
+  return (
+    <>
+      <div className="h-8 w-px bg-slate-100"></div>
+      <div className="flex flex-col items-center leading-tight cursor-help" title={`${done} of ${members.length} members completed the monthly safety briefing this month`}>
+        <span className={`font-bold text-lg ${pct >= 90 ? 'text-emerald-600' : pct >= 60 ? 'text-amber-600' : 'text-rose-600'}`}>{pct}%</span>
+        <span className="text-[10px] uppercase font-bold text-slate-400">Safety Briefed</span>
+      </div>
+    </>
+  );
+};
+
 const SkillsEvaluatorStar = ({ level, className = 'w-3 h-3' }) => {
   if (!level) return null;
   return (

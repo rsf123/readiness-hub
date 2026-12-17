@@ -351,3 +351,19 @@ test('skills evaluator: holding a higher qualification that requires it counts t
   const training = seService([qual('124', '01/23/2003', fresh), qual('70', fresh, fresh), qual('69', '01/10/2020', '01/10/2020', 'TRAINING')]);
   assert.equal(level(training, '70'), null);
 });
+
+test('safety currency: briefed this month is current, otherwise due or late', () => {
+  const today = day('2026-12-17');
+  const index = context.buildSafetyIndex([
+    { CAPID: '1', DateCompleted: '12/03/2026' },
+    { CAPID: '2', DateCompleted: '11/20/2026' },
+    { CAPID: '2', DateCompleted: '08/01/2026' },
+    { CAPID: '3', DateCompleted: '07/01/2026' },
+    { CAPID: '4', DateCompleted: '12/30/2026' }, // future-dated, ignored
+  ], today);
+  assert.equal(context.safetyStatusFor(index, '1', today).state, 'current');
+  assert.equal(context.safetyStatusFor(index, '2', today).state, 'due');
+  assert.equal(context.safetyStatusFor(index, '3', today).state, 'late');
+  assert.equal(context.safetyStatusFor(index, '4', today).state, 'late');
+  assert.equal(context.safetyStatusFor(index, '9', today).last, null);
+});
