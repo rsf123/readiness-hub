@@ -878,7 +878,7 @@ const ESReadinessScoreCard = ({ score, rating, components }) => {
                 <span className="font-bold text-indigo-800">{components?.evaluatorScore || 0}</span>
               </div>
               <p className="text-slate-600">
-                Skills Evaluators who are appointed (gold star) or eligible to be appointed (silver star: active SET and the
+                Skills Evaluators who are appointed (silver star) or eligible to be appointed (gold star: active SET and the
                 qualification held 1+ year). Low coverage suggests you may need external evaluators.
               </p>
             </div>
@@ -1024,7 +1024,7 @@ const ESAlertsCard = ({ risks, expiring }) => {
 };
 
 /**
- * ESEvaluatorCard - Skills Evaluator availability: appointed (gold star) vs eligible but not appointed (silver star)
+ * ESEvaluatorCard - Skills Evaluator availability: appointed (silver star) vs eligible but not appointed (gold star)
  */
 const ESEvaluatorCard = ({ evaluators }) => {
   return (
@@ -1033,8 +1033,8 @@ const ESEvaluatorCard = ({ evaluators }) => {
         <div className="flex items-center gap-2">
           <h4 className="text-sm font-semibold text-slate-700">Skills Evaluators</h4>
           <HelpTooltip position="right">
-            <p>Gold star: appointed as a Skills Evaluator for a qualification (an active Skills Evaluator record in CAPWATCH).</p>
-            <p className="mt-1 text-slate-300">Silver star: eligible to be appointed (active SET and the qualification held 1+ year) but not appointed.</p>
+            <p>Silver star: appointed as a Skills Evaluator for a qualification (an active Skills Evaluator record in CAPWATCH).</p>
+            <p className="mt-1 text-slate-300">Gold star: eligible to be appointed (active SET and the qualification held 1+ year) but not appointed.</p>
             <p className="mt-1 text-amber-300">Coverage counts appointed and eligible members.</p>
           </HelpTooltip>
         </div>

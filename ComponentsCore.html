@@ -72,7 +72,7 @@ const CircleEmpty = () => (
   );
 };
 
-// Gold star = appointed Skills Evaluator for the qualification; silver star = eligible to be appointed.
+// Silver star = appointed Skills Evaluator for the qualification; gold star = eligible to be appointed.
 const SKILLS_EVALUATOR_LABEL = {
   appointed: 'Appointed Skills Evaluator',
   eligible: 'Eligible to be a Skills Evaluator (not appointed)'
@@ -81,7 +81,7 @@ const SkillsEvaluatorStar = ({ level, className = 'w-3 h-3' }) => {
   if (!level) return null;
   return (
     <span title={SKILLS_EVALUATOR_LABEL[level]} className="inline-flex flex-shrink-0">
-      <Icon name="Star" className={`${className} fill-current ${level === 'appointed' ? 'text-amber-500' : 'text-slate-400'}`} />
+      <Icon name="Star" className={`${className} fill-current ${level === 'appointed' ? 'text-slate-400' : 'text-amber-500'}`} />
     </span>
   );
 };

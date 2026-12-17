@@ -13,7 +13,7 @@ After updating, **sync CAPWATCH again** (or re-import your ZIP). This release re
 - **Insights and Operations tabs.** Reports built from CAPWATCH tables the Hub didn't use before: safety briefings, attendance, transfers, commanders, aircraft, vehicles, equipment and property.
 - **Training Progress and Upcoming Due Dates** on Unit Overview, covering everything that is coming due.
 - **ES drill-downs.** Clicking an ES readiness card or a unit row opens the members behind the number. Team cards in the ES modal are clickable too.
-- **Skills Evaluators: appointed vs eligible.** A gold star means the member holds an active "Skills Evaluator" appointment for that qualification. A silver star means they are eligible but not appointed: the qualification is active, they hold an active SET, and they first earned it 1+ year ago. The Unit Overview card, ES roster, badges and qualification detail all show the difference, and the card lists qualifications with no appointed evaluator.
+- **Skills Evaluators: appointed vs eligible.** A silver star means the member holds an active "Skills Evaluator" appointment for that qualification. A gold star means they are eligible but not appointed: the qualification is active, they hold an active SET, and they first earned it 1+ year ago. The Unit Overview card, ES roster, badges and qualification detail all show the difference, and the card lists qualifications with no appointed evaluator.
 
 ## Changed
 

@@ -43,7 +43,7 @@ const ESQualificationCard = ({
           <div>Expires: {qualification.expiration}</div>
         )}
         {showSkillsEvaluator && qualification.skillsEvaluator && (
-          <div className={`font-medium flex items-center gap-1 mt-1 ${qualification.skillsEvaluator === 'appointed' ? 'text-amber-700' : 'text-slate-500'}`}>
+          <div className={`font-medium flex items-center gap-1 mt-1 ${qualification.skillsEvaluator === 'appointed' ? 'text-slate-500' : 'text-amber-700'}`}>
             <SkillsEvaluatorStar level={qualification.skillsEvaluator} />
             {SKILLS_EVALUATOR_LABEL[qualification.skillsEvaluator]}
           </div>

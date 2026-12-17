@@ -223,7 +223,7 @@ const ESQualificationDetailModal = ({ isOpen, onClose, qualification, member, da
 
         {qualification.skillsEvaluator && (
           <div className="mt-3 pt-3 border-t border-slate-200">
-            <div className={`flex items-center gap-2 ${qualification.skillsEvaluator === 'appointed' ? 'text-amber-700' : 'text-slate-600'}`}>
+            <div className={`flex items-center gap-2 ${qualification.skillsEvaluator === 'appointed' ? 'text-slate-600' : 'text-amber-700'}`}>
               <SkillsEvaluatorStar level={qualification.skillsEvaluator} className="w-4 h-4" />
               <span className="text-sm font-semibold">{SKILLS_EVALUATOR_LABEL[qualification.skillsEvaluator]}</span>
             </div>
