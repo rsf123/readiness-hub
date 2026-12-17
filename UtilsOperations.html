@@ -119,6 +119,8 @@ const buildMemberAttendance = ({ data, capid, today = new Date() }) => {
   return {
     log, counted: counted.length, present: counted.filter(r => r.present).length, excused: log.filter(r => r.excused).length,
     rate12: rate(log.filter(r => r.date >= yearAgo)), rate90: rate(log.filter(r => r.date >= ninety)), streak
+  };
+};
 
 const OPS_NEARBY_MILES = 40;
 const OPS_OPERATING_TYPES = ['COMPOSITE', 'CADET', 'SENIOR', 'FLIGHT'];
