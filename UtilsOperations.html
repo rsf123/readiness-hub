@@ -70,6 +70,39 @@ const buildAttendance = ({ data, orgIds, unitLabel, today = new Date() }) => {
   return { months, units, atRisk };
 };
 
+/**
+ * One member's attendance log: every meeting they were listed on (newest first) plus the rates.
+ * Excused absences are shown but don't count against the rate, same as the unit figures.
+ */
+const buildMemberAttendance = ({ data, capid, today = new Date() }) => {
+  const id = String(capid || '').trim();
+  const mine = (data.attendanceAttendees || []).filter(a => String(a.CAPID).trim() === id);
+  if (!mine.length) return { log: [], counted: 0, present: 0, excused: 0, rate12: null, rate90: null, streak: 0 };
+  const meetings = new Map();
+  (data.attendanceMeetings || []).forEach(m => { meetings.set(String(m.AttendanceLogID), m); });
+  const log = [];
+  mine.forEach(a => {
+    const m = meetings.get(String(a.AttendanceLogID));
+    const date = m ? parseDueDate(m.StartDate) : null;
+    if (!date || date > today) return;
+    log.push({
+      date, orgId: String(m.ORGID).trim(), topic: String(m.Topics || '').trim(), location: String(m.Location || '').trim(),
+      present: insTruthy(a.Present), excused: insTruthy(a.Excused), uniform: insTruthy(a.Uniform)
+    });
+  });
+  log.sort((a, b) => b.date - a.date);
+  const rate = (rows) => { const c = rows.filter(r => !r.excused); return c.length ? opsPct(c.filter(r => r.present).length, c.length) : null; };
+  const yearAgo = new Date(today.getFullYear() - 1, today.getMonth(), today.getDate());
+  const ninety = new Date(today.getTime() - 90 * 86400000);
+  let streak = 0;
+  for (const r of log.filter(r => !r.excused)) { if (r.present) break; streak++; }
+  const counted = log.filter(r => !r.excused);
+  return {
+    log, counted: counted.length, present: counted.filter(r => r.present).length, excused: log.filter(r => r.excused).length,
+    rate12: rate(log.filter(r => r.date >= yearAgo)), rate90: rate(log.filter(r => r.date >= ninety)), streak
+  };
+};
+
 /** O-flights from the OFlight table (powered flights recorded for cadets) and the unit aircraft list. */
 const buildFlying = ({ data, orgIds, unitLabel, today = new Date() }) => {
   const scope = new Set(insScopeMembers(data, orgIds, 'CADET').map(m => String(m.CAPID)));
