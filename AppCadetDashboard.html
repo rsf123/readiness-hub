@@ -373,6 +373,7 @@ function CadetDashboard(props) {
               Total honor credits earned across all cadets
             </div>
           </div>
+          <SafetyUnitStat members={filteredCadets} />
           {cadetProtectionStats && (
             <div className="flex flex-col items-center leading-tight cursor-help group relative" title="Cadet Protection Compliance">
               <span className={`font-bold text-xl ${
@@ -509,6 +510,7 @@ function CadetDashboard(props) {
 
                     {/* Right: Status Badge */}
                     <div className="shrink-0 ml-auto flex flex-col items-end gap-1">
+                      <SafetyBadge capid={cadet.CAPID} />
                       {showCadetProtectionAlert && (
                         <span className={`text-[10px] font-bold px-2 py-1 rounded-full border ${cpBadgeClass}`}>
                           {cpBadgeText}

@@ -358,4 +358,19 @@ test('a track named with an OFFICER suffix still matches the track its duty maps
   assert.equal(context.trackMatchesRequired('SAFETY', context.DUTY_TO_TRACK_MAP['FINANCE OFFICER']), false);
   assert.equal(context.trackMatchesRequired('SAFETY', undefined), false);
   assert.equal(context.DUTY_TO_TRACK_MAP['DIRECTOR OF RECRUITING'], 'RECRUITING AND RETENTION');
+
+test('safety currency: briefed this month is current, otherwise due or late', () => {
+  const today = day('2026-12-17');
+  const index = context.buildSafetyIndex([
+    { CAPID: '1', DateCompleted: '12/03/2026' },
+    { CAPID: '2', DateCompleted: '11/20/2026' },
+    { CAPID: '2', DateCompleted: '08/01/2026' },
+    { CAPID: '3', DateCompleted: '07/01/2026' },
+    { CAPID: '4', DateCompleted: '12/30/2026' }, // future-dated, ignored
+  ], today);
+  assert.equal(context.safetyStatusFor(index, '1', today).state, 'current');
+  assert.equal(context.safetyStatusFor(index, '2', today).state, 'due');
+  assert.equal(context.safetyStatusFor(index, '3', today).state, 'late');
+  assert.equal(context.safetyStatusFor(index, '4', today).state, 'late');
+  assert.equal(context.safetyStatusFor(index, '9', today).last, null);
 });

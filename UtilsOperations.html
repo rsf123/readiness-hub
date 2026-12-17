@@ -206,6 +206,30 @@ const buildFleet = ({ data, orgIds, unitLabel, today = new Date() }) => {
   return { vehicles, equipment: { total: items.length, byStatus: countBy('status'), byType: countBy('noun').slice(0, 15), byUnit, flagged } };
 };
 
+/** Latest briefing completion per member: Map<capid, Date>. */
+const buildSafetyIndex = (rows, today = new Date()) => {
+  const last = new Map();
+  (rows || []).forEach(b => {
+    const done = parseDueDate(b.DateCompleted);
+    const capid = String(b.CAPID || '').trim();
+    if (!done || !capid || done > today) return;
+    if (!last.has(capid) || done > last.get(capid)) last.set(capid, done);
+  });
+  return last;
+};
+
+/**
+ * Safety briefing currency for the current calendar month.
+ * current = briefed this month; late = last briefing 90+ days ago (or never); due = not yet this month.
+ */
+const safetyStatusFor = (index, capid, today = new Date()) => {
+  const last = index ? index.get(String(capid || '').trim()) || null : null;
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  const state = last && last >= monthStart ? 'current'
+    : !last || last < new Date(today.getTime() - 90 * 86400000) ? 'late' : 'due';
+  return { state, last };
+};
+
 /** Monthly safety briefing participation and pilot currency (takeoffs/landings in the last 90 days). */
 const buildSafetyAndCurrency = ({ data, orgIds, unitLabel, today = new Date() }) => {
   const members = insScopeMembers(data, orgIds).filter(m => ['CADET', 'SENIOR', 'LIFE'].includes(String(m.Type || '').toUpperCase()));

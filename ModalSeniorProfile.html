@@ -50,6 +50,7 @@ const SeniorProfileModal = ({
           <div className="text-2xl font-bold">{member.Rank} {member.NameLast}, {member.NameFirst}</div>
           <div className="text-sm text-slate-600 mt-1">CAPID: {member.CAPID}</div>
           <div className="text-sm text-slate-600">Unit: {member.memberUnitName}</div>
+          <div className="mt-1"><SafetyBadge capid={member.CAPID} /></div>
           <div className="text-sm text-slate-600 mt-1">
             Email:{' '}
             {getMemberEmail(member.CAPID) ? (
