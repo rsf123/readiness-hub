@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const Babel = require('@babel/standalone');
 
 const context = vm.createContext({ console, window: {} });
-for (const file of ['ConfigConstants', 'UtilsDataParsing', 'UtilsCadetHelpers', 'UtilsDueDates', 'UtilsInsights', 'UtilsOperations', 'UtilsScorecard', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
+for (const file of ['ConfigConstants', 'UtilsDataParsing', 'UtilsCadetHelpers', 'UtilsDueDates', 'UtilsInsights', 'UtilsOperations', 'UtilsScorecard', 'UtilsSpecialtyTracks', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
   const code = [...readFileSync(`${file}.html`, 'utf8').matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
   vm.runInContext(Babel.transform(code, { presets: ['env'] }).code, context);
 }
@@ -419,4 +419,29 @@ test('member attendance: rates skip excused absences, newest first, future meeti
   assert.equal(a.streak, 2);           // two unexcused absences since the last meeting attended
   assert.equal(a.rate90, 33.3);
   assert.equal(context.buildMemberAttendance({ data, capid: '999', today }).log.length, 0);
+
+});
+
+test('specialty track: rating ladder, next rating and the PD task credit for each', () => {
+  const data = {
+    tracks: [{ CAPID: '1', Track: 'LOGISTICS', TrackLevel: 'TECHNICIAN', HowComplete: 'Paper', Completed: '04/11/2003', DateMod: '04/11/2003' }],
+    memberTasks: [
+      { CAPID: '1', TaskID: '281', StatusID: '8', Completed: '04/11/2003' },
+      { CAPID: '1', TaskID: '187', StatusID: '26', Completed: '' },
+      { CAPID: '2', TaskID: '188', StatusID: '8', Completed: '01/01/2020' }
+    ],
+    duty: [{ CAPID: '1', Duty: 'Supply Officer', ORGID: '5' }]
+  };
+  const tasks = [{ TaskID: '281', TaskName: 'Technician Rating in a Specialty Track' }];
+  const t = context.buildSpecialtyTrack({ data, tasks, capid: '1', trackName: 'logistics' });
+  assert.equal(t.level, 'TECHNICIAN');
+  assert.equal(t.next.label, 'Senior');
+  assert.equal(t.ladder[0].held, true);
+  assert.equal(t.ladder[0].task.status, 'complete');
+  assert.equal(t.ladder[0].task.name, 'Technician Rating in a Specialty Track');
+  assert.equal(t.ladder[1].task.status, 'pending');      // senior task submitted, not approved
+  assert.equal(t.ladder[2].task.status, 'incomplete');   // member 2's master credit isn't member 1's
+  assert.equal(t.chooseTrack.status, 'incomplete');
+  assert.ok(t.duties.held.includes('Supply Officer'));
+  assert.equal(context.buildSpecialtyTrack({ data, tasks, capid: '1', trackName: 'SAFETY' }), null);
 });

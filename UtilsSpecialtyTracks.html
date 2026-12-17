@@ -1,0 +1,52 @@
+<script type="text/babel">
+/**
+ * UtilsSpecialtyTracks.html - what CAPWATCH can say about a member's specialty track.
+ *
+ * CAPWATCH has the member's track and rating level (SpecTrack) and the three Professional Development tasks that
+ * represent the ratings: Technician (Level 2), Senior (Level 3) and Master (Level 4), plus "Choose a Specialty Track".
+ * It does NOT have the track-specific requirements for each rating (courses, time in grade), so those aren't listed.
+ * Needs UtilsDueDates (parseDueDate) and ConfigConstants (DUTY_TO_TRACK_MAP, trackMatchesRequired).
+ */
+
+const ST_RATINGS = [
+  { level: 'TECHNICIAN', taskId: '281', pdLevel: 2, label: 'Technician' },
+  { level: 'SENIOR', taskId: '187', pdLevel: 3, label: 'Senior' },
+  { level: 'MASTER', taskId: '188', pdLevel: 4, label: 'Master' }
+];
+const ST_CHOOSE_TRACK_TASK = '280';
+
+const buildSpecialtyTrack = ({ data, tasks, capid, trackName }) => {
+  const id = String(capid || '').trim();
+  const wanted = String(trackName || '').toUpperCase().trim();
+  const record = (data.tracks || []).find(t => String(t.CAPID).trim() === id && String(t.Track || '').toUpperCase().trim() === wanted);
+  if (!record) return null;
+  const level = String(record.TrackLevel || '').toUpperCase().trim();
+  const rank = (l) => ST_RATINGS.findIndex(r => r.level === l) + 1; // NONE -> 0
+
+  const taskDefs = new Map((tasks || []).map(t => [String(t.TaskID), t]));
+  const credit = (taskId) => {
+    const rows = (data.memberTasks || []).filter(mt => String(mt.CAPID).trim() === id && String(mt.TaskID) === taskId);
+    const approved = rows.find(r => String(r.StatusID) === '8');
+    if (approved) return { status: 'complete', date: parseDueDate(approved.Completed) };
+    return rows.length ? { status: 'pending', date: null } : { status: 'incomplete', date: null };
+  };
+  const pdTask = (taskId, fallback) => ({ taskId, name: (taskDefs.get(taskId) || {}).TaskName || fallback, ...credit(taskId) });
+
+  const current = rank(level);
+  const ladder = ST_RATINGS.map((r, i) => ({
+    ...r, held: rank(level) >= i + 1, isCurrent: current === i + 1, isNext: current === i,
+    task: pdTask(r.taskId, `${r.label} Rating in a Specialty Track`)
+  }));
+
+  const dutiesForTrack = Object.entries(DUTY_TO_TRACK_MAP).filter(([, t]) => trackMatchesRequired(wanted, t)).map(([d]) => d);
+  const held = (data.duty || []).filter(d => String(d.CAPID).trim() === id && dutiesForTrack.includes(String(d.Duty || '').toUpperCase().trim()))
+    .map(d => String(d.Duty).trim());
+
+  return {
+    track: record.Track, level, awarded: parseDueDate(record.Completed) || parseDueDate(record.DateMod), howComplete: String(record.HowComplete || '').trim(),
+    ladder, next: ladder.find(r => r.isNext) || null,
+    chooseTrack: pdTask(ST_CHOOSE_TRACK_TASK, 'Choose a Specialty Track'),
+    duties: { forTrack: dutiesForTrack, held: [...new Set(held)] }
+  };
+};
+</script>
