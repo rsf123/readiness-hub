@@ -72,8 +72,22 @@ const CircleEmpty = () => (
   );
 };
 
+// Gold star = appointed Skills Evaluator for the qualification; silver star = eligible to be appointed.
+const SKILLS_EVALUATOR_LABEL = {
+  appointed: 'Appointed Skills Evaluator',
+  eligible: 'Eligible to be a Skills Evaluator (not appointed)'
+};
+const SkillsEvaluatorStar = ({ level, className = 'w-3 h-3' }) => {
+  if (!level) return null;
+  return (
+    <span title={SKILLS_EVALUATOR_LABEL[level]} className="inline-flex flex-shrink-0">
+      <Icon name="Star" className={`${className} fill-current ${level === 'appointed' ? 'text-amber-500' : 'text-slate-400'}`} />
+    </span>
+  );
+};
+
 const ESBadge = ({ qualification, onClick, size = 'normal', showStatus = false }) => {
-  const { name, status, colorClass, isSkillsEvaluator, isExpiringSoon } = qualification;
+  const { name, status, colorClass, skillsEvaluator, isExpiringSoon } = qualification;
 
   // Size variants
   const sizeClasses = {
@@ -87,7 +101,7 @@ const ESBadge = ({ qualification, onClick, size = 'normal', showStatus = false }
   const colors = {
     'es-active': isExpiringSoon
       ? 'bg-emerald-100 text-emerald-800 border-amber-400 border-2 hover:bg-emerald-200'
-      : isSkillsEvaluator
+      : skillsEvaluator === 'appointed'
         ? 'bg-emerald-100 text-emerald-800 border-emerald-400 border-[3px] hover:bg-emerald-200'
         : 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200',
     'es-training': 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200',
@@ -112,7 +126,7 @@ const ESBadge = ({ qualification, onClick, size = 'normal', showStatus = false }
     return fullName;
   };
 
-  const title = `${name} - ${status}${isSkillsEvaluator ? ' (SET Rated)' : ''}`;
+  const title = `${name} - ${status}${skillsEvaluator ? ` (${SKILLS_EVALUATOR_LABEL[skillsEvaluator]})` : ''}`;
   const displayText = showStatus ? status : getDisplayName(name);
 
   return (
@@ -121,9 +135,7 @@ const ESBadge = ({ qualification, onClick, size = 'normal', showStatus = false }
       onClick={onClick}
       title={title}
     >
-      {isSkillsEvaluator && (
-        <Icon name="Star" className="w-3 h-3 fill-current" />
-      )}
+      <SkillsEvaluatorStar level={skillsEvaluator} />
       <span className={`truncate max-w-[120px] ${showStatus ? 'uppercase' : ''}`}>{displayText}</span>
     </span>
   );

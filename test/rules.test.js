@@ -303,3 +303,38 @@ test('units numbered 000 are removed from every table, and their children are re
   assert.equal(raw.orgStats.length, 0);
   assert.deepEqual(Array.from(raw.organization.map((o) => `${o.ORGID}>${o.NextLevel}`)), ['1>9', '3>1']);
 });
+
+// Skills Evaluators: appointed (an active "Skills Evaluator: X" task) vs eligible (SET + qualification held 1+ year)
+const seService = (achievements, tasks = []) => context.createESDataService(
+  { esAchievements: [
+      { AchvID: '68', Achv: 'GBD - Ground Branch Director', FunctionalArea: 'OPS-Emergency_Services' },
+      { AchvID: '70', Achv: 'GTM3 - Ground Team Member Level 3', FunctionalArea: 'OPS-Emergency_Services' },
+      { AchvID: '71', Achv: 'UDF - Urban Direction Finding Team', FunctionalArea: 'OPS-Emergency_Services' },
+      { AchvID: '257', Achv: 'UASMP - sUAS Mission Pilot', FunctionalArea: 'OPS-Emergency_Services' },
+      { AchvID: '124', Achv: 'SET - Skills Evaluator Training', FunctionalArea: 'OPS-Emergency_Services' }],
+    esTasks: [{ TaskID: '1484', TaskName: 'Skills Evaluator: UASMP - sUAS Mission Pilot' }, { TaskID: '1168', TaskName: 'Skills Evaluator: UDF - Urban Direction Finding Team' }] },
+  { esMbrAchievements: achievements, esMbrTasks: tasks, duty: [] });
+const qual = (AchvID, OriginallyAccomplished, Completed, Status = 'ACTIVE') => ({ CAPID: '1', AchvID, Status, OriginallyAccomplished, Completed, Expiration: '01/01/2999' });
+const level = (svc, id, area = 'OPS-Emergency_Services', status = 'ACTIVE') => svc.getSkillsEvaluatorLevel('1', { AchvID: id, Status: status }, area);
+
+test('skills evaluator: appointed beats eligible, and eligibility uses the date the qualification was first earned', () => {
+  const recent = new Date(); recent.setMonth(recent.getMonth() - 3);
+  const fresh = `${recent.getMonth() + 1}/${recent.getDate()}/${recent.getFullYear()}`;
+  const svc = seService([
+    qual('124', '01/23/2003', fresh), qual('68', '05/21/2006', '12/11/2025'),
+    qual('71', '04/11/2008', fresh),                 // renewed recently, first earned long ago
+    qual('70', fresh, fresh),                         // only just earned
+    qual('257', fresh, fresh)                         // new, but appointed
+  ], [{ CAPID: '1', TaskID: '1484', Status: 'ACTIVE', Expiration: '01/01/1900' }]);
+  assert.deepEqual([level(svc, '68'), level(svc, '71'), level(svc, '70'), level(svc, '257')], ['eligible', 'eligible', null, 'appointed']);
+});
+
+test('skills evaluator: no SET means nobody is merely eligible, and lapsed appointments do not count', () => {
+  const noSet = seService([qual('68', '05/21/2006', '12/11/2025')]);
+  assert.equal(level(noSet, '68'), null);
+  const lapsed = seService([qual('257', '01/01/2020', '01/01/2020'), qual('124', '01/01/2020', '01/01/2020')], [{ CAPID: '1', TaskID: '1484', Status: 'ACTIVE', Expiration: '01/01/2021' }]);
+  assert.equal(level(lapsed, '257'), 'eligible');
+  const expiredQual = seService([qual('257', '01/01/2020', '01/01/2020', 'EXPIRED')], [{ CAPID: '1', TaskID: '1484', Status: 'ACTIVE', Expiration: '01/01/1900' }]);
+  assert.equal(level(expiredQual, '257', undefined, 'EXPIRED'), null);
+  assert.equal(level(noSet, '68', 'Communications') , null);
+});
