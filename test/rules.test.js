@@ -351,3 +351,11 @@ test('skills evaluator: holding a higher qualification that requires it counts t
   const training = seService([qual('124', '01/23/2003', fresh), qual('70', fresh, fresh), qual('69', '01/10/2020', '01/10/2020', 'TRAINING')]);
   assert.equal(level(training, '70'), null);
 });
+
+test('a track named with an OFFICER suffix still matches the track its duty maps to', () => {
+  assert.equal(context.trackMatchesRequired('RECRUITING AND RETENTION OFFICER', context.DUTY_TO_TRACK_MAP['RECRUITING OFFICER']), true);
+  assert.equal(context.trackMatchesRequired('INFORMATION TECHNOLOGY OFFICER', context.DUTY_TO_TRACK_MAP['INFORMATION TECHNOLOGIES OFFICER']), true);
+  assert.equal(context.trackMatchesRequired('SAFETY', context.DUTY_TO_TRACK_MAP['FINANCE OFFICER']), false);
+  assert.equal(context.trackMatchesRequired('SAFETY', undefined), false);
+  assert.equal(context.DUTY_TO_TRACK_MAP['DIRECTOR OF RECRUITING'], 'RECRUITING AND RETENTION');
+});

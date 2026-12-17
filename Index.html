@@ -430,10 +430,7 @@
             const requiredTrack = DUTY_TO_TRACK_MAP[cleanDuty];
             let hasTrack = true, warningMsg = "";
             if (requiredTrack) {
-              const hasEnrolled = tracks.some(t => {
-                  const trackName = t.name.toUpperCase().trim();
-                  return trackName.includes(requiredTrack) || requiredTrack.includes(trackName);
-              });
+              const hasEnrolled = tracks.some(t => trackMatchesRequired(t.name, requiredTrack));
               if (!hasEnrolled) { hasTrack = false; warningMsg = `Missing Track: ${requiredTrack}`; }
             }
             return { ...duty, hasTrack, warningMsg };
@@ -443,10 +440,9 @@
             const isNone = track.level === "NONE";
             let hasDuty = true, warningMsg = "";
             if (isNone) {
-              const trackNameUpper = track.name.toUpperCase().trim();
               const relevantDutyExists = duties.some(d => {
                 const mappedTrack = DUTY_TO_TRACK_MAP[d.name.toUpperCase().trim()];
-                return mappedTrack === trackNameUpper;
+                return trackMatchesRequired(track.name, mappedTrack);
               });
               if (!relevantDutyExists) { hasDuty = false; warningMsg = "Enrolled (NONE) but no Duty Position assigned."; }
             }
@@ -2461,6 +2457,8 @@
             const backSeatRides = cadetFlights.filter(f => parseInt(f.Syllabus) === 99).length;
 
             const hasAnyFlight = totalPoweredFlights > 0 || backSeatRides > 0;
+            // O-flights are for cadets under 18, so a cadet 18+ who never flew has aged out
+            const agedOut = !hasAnyFlight && age !== null && age >= 18;
 
             rows.push({
               capid: cadet.CAPID,
@@ -2469,6 +2467,7 @@
               joinDate: cadet.Joined || 'N/A',
               age: age !== null ? age : 'N/A',
               hasAnyFlight,
+              agedOut,
               totalPoweredFlights,
               backSeatRides,
               completedSyllabi,
@@ -2476,8 +2475,9 @@
             });
           });
 
-          // Sort: cadets with NO flights first (highlighted), then by name
+          // Sort: cadets still eligible with NO flights first (highlighted), aged-out cadets last, then by name
           return rows.sort((a, b) => {
+            if (a.agedOut !== b.agedOut) return a.agedOut ? 1 : -1;
             if (a.hasAnyFlight !== b.hasAnyFlight) return a.hasAnyFlight ? 1 : -1;
             return a.memberName.localeCompare(b.memberName);
           });
@@ -6424,7 +6424,8 @@
           // Calculate statistics
           const stats = (report.data || []).reduce((acc, row) => {
             acc.totalCadets += 1;
-            if (!row.hasAnyFlight) acc.noFlights += 1;
+            if (row.agedOut) acc.agedOut += 1;
+            else if (!row.hasAnyFlight) acc.noFlights += 1;
             if (row.completedSyllabi === 5) acc.allComplete += 1;
             acc.totalPoweredFlights += row.totalPoweredFlights || 0;
             acc.totalBackSeat += row.backSeatRides || 0;
@@ -6432,9 +6433,10 @@
               if (row[`syllabus${i}`]?.completed) acc[`syl${i}`] = (acc[`syl${i}`] || 0) + 1;
             }
             return acc;
-          }, { totalCadets: 0, noFlights: 0, allComplete: 0, totalPoweredFlights: 0, totalBackSeat: 0, syl6: 0, syl7: 0, syl8: 0, syl9: 0, syl10: 0 });
+          }, { totalCadets: 0, agedOut: 0, noFlights: 0, allComplete: 0, totalPoweredFlights: 0, totalBackSeat: 0, syl6: 0, syl7: 0, syl8: 0, syl9: 0, syl10: 0 });
 
-          const participationRate = stats.totalCadets > 0 ? Math.round(((stats.totalCadets - stats.noFlights) / stats.totalCadets) * 100) : 0;
+          const eligibleCadets = stats.totalCadets - stats.agedOut;
+          const participationRate = eligibleCadets > 0 ? Math.round(((eligibleCadets - stats.noFlights) / eligibleCadets) * 100) : 0;
 
           // Help text / legend
           pdf.setFontSize(8);
@@ -6444,7 +6446,7 @@
           pdf.setFontSize(7);
           pdf.text('6: Ground Handling, Preflight, Takeoff & Landing  |  7: Normal Flight Maneuvers  |  8: Advanced Flight Maneuvers', 15, yPos);
           yPos += 3.5;
-          pdf.text('9: Use of Instruments in Flight  |  10: Weather  |  Highlighted rows = No O-Flights yet', 15, yPos);
+          pdf.text('9: Use of Instruments in Flight  |  10: Weather  |  Highlighted rows = No O-Flights yet  |  Gray rows = 18+ with no O-Flights (aged out, not counted)', 15, yPos);
           yPos += 6;
 
           // Summary statistics
@@ -6455,7 +6457,7 @@
 
           pdf.setFontSize(8);
           pdf.setFont(undefined, 'normal');
-          const statsLine1 = `Total Cadets: ${stats.totalCadets}  |  No O-Flights: ${stats.noFlights}  |  All 5 Complete: ${stats.allComplete}  |  Participation Rate: ${participationRate}%`;
+          const statsLine1 = `Total Cadets: ${stats.totalCadets}  |  No O-Flights: ${stats.noFlights}  |  Aged out (18+): ${stats.agedOut}  |  All 5 Complete: ${stats.allComplete}  |  Participation Rate: ${participationRate}%`;
           pdf.text(statsLine1, 15, yPos);
           yPos += 4;
 
@@ -6528,7 +6530,10 @@
               // Highlight rows with no flights (amber background)
               if (data.section === 'body') {
                 const rowData = report.data[data.row.index];
-                if (rowData && !rowData.hasAnyFlight) {
+                if (rowData && rowData.agedOut) {
+                  data.cell.styles.textColor = [148, 163, 184]; // slate-400
+                  data.cell.styles.fillColor = [248, 250, 252]; // slate-50
+                } else if (rowData && !rowData.hasAnyFlight) {
                   data.cell.styles.fillColor = [254, 243, 199]; // amber-100
                 }
               }

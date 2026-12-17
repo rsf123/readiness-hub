@@ -297,10 +297,7 @@ function createDataService() {
       let hasTrack = true;
       let warningMsg = "";
       if (requiredTrack) {
-        const hasEnrolled = tracks.some(t => {
-          const trackName = (t.name || "").toUpperCase().trim();
-          return trackName.includes(requiredTrack) || requiredTrack.includes(trackName);
-        });
+        const hasEnrolled = tracks.some(t => trackMatchesRequired(t.name, requiredTrack));
         if (!hasEnrolled) { hasTrack = false; warningMsg = `Missing Track: ${requiredTrack}`; }
       }
       return { ...duty, hasTrack, warningMsg };
@@ -311,10 +308,9 @@ function createDataService() {
       let hasDuty = true;
       let warningMsg = "";
       if (isNone) {
-        const trackNameUpper = (track.name || "").toUpperCase().trim();
         const relevantDutyExists = duties.some(d => {
           const mappedTrack = DUTY_TO_TRACK_MAP[(d.name || "").toUpperCase().trim()];
-          return mappedTrack === trackNameUpper;
+          return trackMatchesRequired(track.name, mappedTrack);
         });
         if (!relevantDutyExists) { hasDuty = false; warningMsg = "Enrolled (NONE) but no Duty Position assigned."; }
       }
