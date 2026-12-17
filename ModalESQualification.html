@@ -230,7 +230,7 @@ const ESQualificationDetailModal = ({ isOpen, onClose, qualification, member, da
             <div className="text-xs text-slate-600 mt-1">
               {qualification.skillsEvaluator === 'appointed'
                 ? 'Has an active Skills Evaluator appointment for this qualification.'
-                : 'Holds this qualification (first earned 1+ year ago) with an active SET, but has no appointment for it.'}
+                : 'Holds this qualification (first earned 1+ year ago, counting any higher qualification that requires it) with an active SET, but has no appointment for it.'}
               {qualification.achvID === '217' && (
                 <span className="block mt-1 text-blue-700 font-medium">
                   + Communications staff position required for ICUT

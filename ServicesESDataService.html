@@ -49,13 +49,40 @@ function createESDataService(rawConfig, rawData) {
     return index;
   };
 
-  // The date a member first earned a qualification: renewals restart "Completed", so look at every record.
-  const heldSince = (capid, achvID) => {
-    const dates = [];
-    (_rawData.esMbrAchievements || []).forEach(a => {
-      if (a.CAPID !== capid || a.AchvID !== achvID) return;
-      [a.OriginallyAccomplished, a.Completed].forEach(v => { const d = parseRecordDate(v); if (d) dates.push(d); });
+  // Which qualifications require each qualification (GTM3 -> GTL, GTM2, ...), from the prerequisite table
+  let _requiredBy = null;
+  const getRequiredBy = () => {
+    if (_requiredBy) return _requiredBy;
+    _requiredBy = new Map();
+    (_rawConfig.esAchvStepAchv || []).forEach(r => {
+      const needed = String(r.OrigAchvID).trim(), needing = String(r.AchvID).trim();
+      if (!_requiredBy.has(needed)) _requiredBy.set(needed, new Set());
+      _requiredBy.get(needed).add(needing);
     });
+    return _requiredBy;
+  };
+
+  // The date a member first earned a qualification. Renewals restart "Completed", so every record counts, and so does
+  // any higher qualification that requires this one (a member who once held GTL must have held GTM3 by then, even when
+  // CAPWATCH only has a recent GTM3 record). Training/not-approved records don't count: they were never earned.
+  const heldSince = (capid, achvID) => {
+    const mine = {};
+    (_rawData.esMbrAchievements || []).forEach(a => {
+      if (a.CAPID !== capid) return;
+      const status = String(a.Status || '').toUpperCase();
+      if (status !== 'ACTIVE' && status !== 'EXPIRED') return;
+      (mine[a.AchvID] = mine[a.AchvID] || []).push(a);
+    });
+    const implying = new Set([String(achvID)]);
+    const queue = [String(achvID)];
+    while (queue.length) {
+      const next = getRequiredBy().get(queue.shift());
+      (next ? [...next] : []).forEach(id => { if (!implying.has(id)) { implying.add(id); queue.push(id); } });
+    }
+    const dates = [];
+    implying.forEach(id => (mine[id] || []).forEach(a => {
+      [a.OriginallyAccomplished, a.Completed].forEach(v => { const d = parseRecordDate(v); if (d) dates.push(d); });
+    }));
     return dates.length ? new Date(Math.min(...dates.map(d => d.getTime()))) : null;
   };
 

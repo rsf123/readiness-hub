@@ -311,7 +311,9 @@ const seService = (achievements, tasks = []) => context.createESDataService(
       { AchvID: '70', Achv: 'GTM3 - Ground Team Member Level 3', FunctionalArea: 'OPS-Emergency_Services' },
       { AchvID: '71', Achv: 'UDF - Urban Direction Finding Team', FunctionalArea: 'OPS-Emergency_Services' },
       { AchvID: '257', Achv: 'UASMP - sUAS Mission Pilot', FunctionalArea: 'OPS-Emergency_Services' },
+      { AchvID: '69', Achv: 'GTL - Ground Team Leader', FunctionalArea: 'OPS-Emergency_Services' },
       { AchvID: '124', Achv: 'SET - Skills Evaluator Training', FunctionalArea: 'OPS-Emergency_Services' }],
+    esAchvStepAchv: [{ AchvID: '69', OrigAchvID: '70' }],
     esTasks: [{ TaskID: '1484', TaskName: 'Skills Evaluator: UASMP - sUAS Mission Pilot' }, { TaskID: '1168', TaskName: 'Skills Evaluator: UDF - Urban Direction Finding Team' }] },
   { esMbrAchievements: achievements, esMbrTasks: tasks, duty: [] });
 const qual = (AchvID, OriginallyAccomplished, Completed, Status = 'ACTIVE') => ({ CAPID: '1', AchvID, Status, OriginallyAccomplished, Completed, Expiration: '01/01/2999' });
@@ -337,4 +339,15 @@ test('skills evaluator: no SET means nobody is merely eligible, and lapsed appoi
   const expiredQual = seService([qual('257', '01/01/2020', '01/01/2020', 'EXPIRED')], [{ CAPID: '1', TaskID: '1484', Status: 'ACTIVE', Expiration: '01/01/1900' }]);
   assert.equal(level(expiredQual, '257', undefined, 'EXPIRED'), null);
   assert.equal(level(noSet, '68', 'Communications') , null);
+});
+
+test('skills evaluator: holding a higher qualification that requires it counts toward how long a qualification has been held', () => {
+  const recent = new Date(); recent.setMonth(recent.getMonth() - 3);
+  const fresh = `${recent.getMonth() + 1}/${recent.getDate()}/${recent.getFullYear()}`;
+  // GTM3 only has a recent record, but the member earned GTL (which requires GTM3) in 2007, since expired
+  const svc = seService([qual('124', '01/23/2003', fresh), qual('70', fresh, fresh), qual('69', '10/16/2004', '02/11/2007', 'EXPIRED')]);
+  assert.equal(level(svc, '70'), 'eligible');
+  // A GTL still in training was never earned, so it proves nothing
+  const training = seService([qual('124', '01/23/2003', fresh), qual('70', fresh, fresh), qual('69', '01/10/2020', '01/10/2020', 'TRAINING')]);
+  assert.equal(level(training, '70'), null);
 });
