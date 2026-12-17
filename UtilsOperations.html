@@ -7,6 +7,25 @@
 
 const OPS_ATTENDANCE_STREAK = 3; // consecutive unexcused absences that flag a member
 const OPS_CURRENCY_DAYS = 90;
+const OPS_COMMANDER_TERM_MONTHS = 36;      // a command term is typically 3 years
+const OPS_COMMANDER_WARNING_MONTHS = 6;    // flag terms that end within this many months
+
+/** Where a commander is in a 3-year term: 'over', 'ending' (within the warning window) or 'ok'. */
+const commanderTermInfo = (assigned, today = new Date()) => {
+  if (!assigned) return { termEnds: null, monthsLeft: null, termStatus: null };
+  const termEnds = new Date(assigned.getFullYear(), assigned.getMonth() + OPS_COMMANDER_TERM_MONTHS, assigned.getDate());
+  const monthsLeft = Math.floor((termEnds - today) / 86400000 / 30.4);
+  const termStatus = termEnds <= today ? 'over' : monthsLeft <= OPS_COMMANDER_WARNING_MONTHS ? 'ending' : 'ok';
+  return { termEnds, monthsLeft, termStatus };
+};
+
+/** Term details for one person's commander assignment at one unit (null when they don't command it). */
+const commanderTermFor = (commanders, capid, orgId, today = new Date()) => {
+  const c = (commanders || []).find(x => String(x.CAPID).trim() === String(capid).trim() && String(x.ORGID).trim() === String(orgId).trim());
+  if (!c) return null;
+  const assigned = parseDueDate(c.DateAsg);
+  return assigned ? { assigned, ...commanderTermInfo(assigned, today) } : null;
+};
 
 const opsPct = (num, den) => den ? Math.round(num / den * 1000) / 10 : null;
 const opsMonthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -131,10 +150,19 @@ const buildCommanders = ({ data, orgIds, unitLabel, today = new Date() }) => {
       orgId, label: unitLabel(orgId), capid: c ? String(c.CAPID) : null,
       name: c ? `${c.Rank || ''} ${c.NameLast}, ${c.NameFirst}`.trim() : null,
       assigned, tenureMonths: assigned ? Math.floor(insDaysBetween(assigned, today) / 30.4) : null,
+      ...commanderTermInfo(assigned, today),
       issue: !c ? 'No commander on file' : (member && String(member.MbrStatus || '').toUpperCase() !== 'ACTIVE' ? 'Commander membership not active' : null)
     };
   }).sort((a, b) => insUnitNumber(a.label) - insUnitNumber(b.label));
-  return { rows, missing: rows.filter(r => !r.capid).length, newThisYear: rows.filter(r => r.tenureMonths !== null && r.tenureMonths < 12).length };
+  // Changeovers expected: terms that are over or end within the next 12 months, soonest first
+  const changeovers = rows.filter(r => r.termEnds && r.monthsLeft <= 12).sort((a, b) => a.termEnds - b.termEnds);
+  return {
+    rows, changeovers,
+    missing: rows.filter(r => !r.capid).length,
+    newThisYear: rows.filter(r => r.tenureMonths !== null && r.tenureMonths < 12).length,
+    pastTerm: rows.filter(r => r.termStatus === 'over').length,
+    endingSoon: rows.filter(r => r.termStatus === 'ending').length
+  };
 };
 
 /** Regular meeting time, upcoming dated events and contact points for each unit. */

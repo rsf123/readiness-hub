@@ -373,4 +373,25 @@ test('safety currency: briefed this month is current, otherwise due or late', ()
   assert.equal(context.safetyStatusFor(index, '3', today).state, 'late');
   assert.equal(context.safetyStatusFor(index, '4', today).state, 'late');
   assert.equal(context.safetyStatusFor(index, '9', today).last, null);
+
+test('commander term: a 3-year term is over, ending within 6 months, or ok', () => {
+  const today = day('2026-12-17');
+  assert.equal(context.commanderTermInfo(day('2023-12-01'), today).termStatus, 'over');
+  assert.equal(context.commanderTermInfo(day('2024-03-01'), today).termStatus, 'ending'); // ends 2027-03-01
+  assert.equal(context.commanderTermInfo(day('2025-06-01'), today).termStatus, 'ok');
+  assert.equal(context.commanderTermInfo(null, today).termStatus, null);
+  assert.equal(context.commanderTermInfo(day('2024-03-01'), today).termEnds.getFullYear(), 2027);
+});
+
+test('commander term: lookup is per person and unit, and rolls into the unit list', () => {
+  const today = day('2026-12-17');
+  const commanders = [{ ORGID: '5', CAPID: '100', DateAsg: '03/01/2024', NameLast: 'A', NameFirst: 'B', Rank: 'Maj' }];
+  assert.equal(context.commanderTermFor(commanders, '100', '5', today).termStatus, 'ending');
+  assert.equal(context.commanderTermFor(commanders, '100', '6', today), null);
+  assert.equal(context.commanderTermFor(commanders, '101', '5', today), null);
+  const data = { members: [{ CAPID: '100', ORGID: '5', MbrStatus: 'ACTIVE', Type: 'SENIOR' }], commanders };
+  const r = context.buildCommanders({ data, orgIds: ['5'], unitLabel: (id) => `U${id}`, today });
+  assert.equal(r.endingSoon, 1);
+  assert.equal(r.pastTerm, 0);
+  assert.equal(r.changeovers.length, 1);
 });

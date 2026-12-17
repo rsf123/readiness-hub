@@ -286,6 +286,7 @@ function createDataService() {
         isAsst: d.Asst === "1",
         date: d.DateMod,
         orgString,
+        orgId: d.ORGID,
         displayName: `${d.Duty}${d.Asst === "1" ? " (A)" : ""}`
       };
     });
