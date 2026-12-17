@@ -71,6 +71,7 @@
     <?!= include('ModalESQualification') ?>
     <?!= include('ModalESSkillTree') ?>
     <?!= include('ModalESReadiness') ?>
+    <?!= include('ModalESDrillDown') ?>
     <?!= include('ModalSeniorProfile') ?>
     <?!= include('ModalCadetProfile') ?>
     <?!= include('ModalLevelDetail') ?>
@@ -151,6 +152,7 @@
         const [orgStatsService, setOrgStatsService] = useState(null);
         const [recruitingRetentionModal, setRecruitingRetentionModal] = useState({ isOpen: false });
         const [esReadinessModal, setESReadinessModal] = useState({ isOpen: false, analysis: null });
+        const [esDrillDown, setESDrillDown] = useState({ isOpen: false });
         const [currentPage, setCurrentPage] = useState(1);
         const [selectedCadet, setSelectedCadet] = useState(null);
         const [filterStatus, setFilterStatus] = useState('ALL');
@@ -380,6 +382,14 @@
             } else {
                 setShowAllDescendants(false);
             }
+        };
+
+        // Open a member's profile from an ES drill-down (seniors and cadets have separate profiles).
+        const openEsMember = (capid) => {
+          const senior = processedData.find(m => m.CAPID === capid);
+          if (senior) return setSelectedMemberProfile(senior);
+          const cadet = processedCadets.find(c => c.CAPID === capid);
+          if (cadet) setSelectedCadet(cadet);
         };
 
         const buildMemberProfileData = (member) => {
@@ -7582,6 +7592,7 @@
                   dataFiles={dataFiles}
                   setRecruitingRetentionModal={setRecruitingRetentionModal}
                   setESReadinessModal={setESReadinessModal}
+                  setESDrillDown={setESDrillDown}
                 />
               )}
 
@@ -7740,8 +7751,19 @@
               isOpen={esReadinessModal.isOpen}
               onClose={() => setESReadinessModal({ isOpen: false, analysis: null })}
               esAnalysis={esReadinessModal.analysis}
+              title={esReadinessModal.title}
               dataFiles={dataFiles}
               unitFilter={unitFilter}
+            />
+
+            <ESDrillDownModal
+              isOpen={esDrillDown.isOpen}
+              onClose={() => setESDrillDown({ isOpen: false })}
+              title={esDrillDown.title}
+              subtitle={esDrillDown.subtitle}
+              members={esDrillDown.members}
+              highlight={esDrillDown.highlight}
+              onSelectMember={openEsMember}
             />
 
             {/* ES Modals - These need state at this level */}
