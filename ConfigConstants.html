@@ -274,7 +274,7 @@ const ES_DASHBOARD_SPECIAL = {
 };
 
 // Qualifications that cannot have Skills Evaluators
-// Note: sUASMP excluded because it's a pilot/aircrew qual and SET tracking is outside this app's scope
+// Note: UASMP (257) can have Skills Evaluators (they are appointed in CAPWATCH), so it is not listed here.
 const ES_NO_SKILLS_EVALUATOR_IDS = new Set([
   '53',  // GES - General Emergency Services
   '124', // SET - Skills Evaluator Training itself
@@ -285,8 +285,7 @@ const ES_NO_SKILLS_EVALUATOR_IDS = new Set([
   '189', // WAO - Wing Alert Officer
   '190', // UAO - Unit Alert Officer
   '248', // SFRO - Senior Flight Release Officer
-  '250', // PODC - Point of Distribution Course
-  '257'  // UASMP - sUAS Mission Pilot (pilot qual, SET tracking outside app scope)
+  '250'  // PODC - Point of Distribution Course
 ]);
 
 // Non-expiring qualifications to exclude from profile (except GES which is special)

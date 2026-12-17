@@ -878,8 +878,8 @@ const ESReadinessScoreCard = ({ score, rating, components }) => {
                 <span className="font-bold text-indigo-800">{components?.evaluatorScore || 0}</span>
               </div>
               <p className="text-slate-600">
-                Estimates potential internal evaluation capability based on SET qualification + 1yr tenure.
-                Low coverage suggests may need external evaluators. <em>Verify actual status in eServices.</em>
+                Skills Evaluators who are appointed (gold star) or eligible to be appointed (silver star: active SET and the
+                qualification held 1+ year). Low coverage suggests you may need external evaluators.
               </p>
             </div>
 
@@ -1024,19 +1024,18 @@ const ESAlertsCard = ({ risks, expiring }) => {
 };
 
 /**
- * ESEvaluatorCard - Shows potential Skills Evaluator availability
- * Note: These are estimates based on SET qual + 1yr holding requirement - actual evaluator status must be verified in eServices
+ * ESEvaluatorCard - Skills Evaluator availability: appointed (gold star) vs eligible but not appointed (silver star)
  */
 const ESEvaluatorCard = ({ evaluators }) => {
   return (
     <div className="bg-white rounded-lg border border-slate-200 p-4">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
-          <h4 className="text-sm font-semibold text-slate-700">Potential Evaluators</h4>
+          <h4 className="text-sm font-semibold text-slate-700">Skills Evaluators</h4>
           <HelpTooltip position="right">
-            <p>Members who may be eligible to evaluate ES qualifications.</p>
-            <p className="mt-1 text-slate-300">Based on SET qualification + holding a qual for 1+ year.</p>
-            <p className="mt-1 text-amber-300">⚠️ This is an estimate only. Verify actual evaluator status in eServices.</p>
+            <p>Gold star: appointed as a Skills Evaluator for a qualification (an active Skills Evaluator record in CAPWATCH).</p>
+            <p className="mt-1 text-slate-300">Silver star: eligible to be appointed (active SET and the qualification held 1+ year) but not appointed.</p>
+            <p className="mt-1 text-amber-300">Coverage counts appointed and eligible members.</p>
           </HelpTooltip>
         </div>
         <span className={`text-sm font-bold ${
@@ -1048,8 +1047,12 @@ const ESEvaluatorCard = ({ evaluators }) => {
       </div>
       <div className="flex items-center gap-4">
         <div className="text-center">
-          <div className="text-2xl font-bold text-slate-800">{evaluators.evaluatorCount || evaluators.available?.length || 0}</div>
-          <div className="text-xs text-slate-500">Potential</div>
+          <div className="text-2xl font-bold text-slate-800 flex items-center justify-center gap-1"><SkillsEvaluatorStar level="appointed" className="w-4 h-4" />{evaluators.appointedCount || 0}</div>
+          <div className="text-xs text-slate-500">Appointed</div>
+        </div>
+        <div className="text-center">
+          <div className="text-2xl font-bold text-slate-800 flex items-center justify-center gap-1"><SkillsEvaluatorStar level="eligible" className="w-4 h-4" />{(evaluators.evaluatorCount || evaluators.available?.length || 0) - (evaluators.appointedCount || 0)}</div>
+          <div className="text-xs text-slate-500">Eligible only</div>
         </div>
         <div className="flex-1">
           <div className="w-full bg-slate-100 rounded-full h-2">
@@ -1065,13 +1068,15 @@ const ESEvaluatorCard = ({ evaluators }) => {
       </div>
       {evaluators.gaps && evaluators.gaps.length > 0 && (
         <div className="mt-3 text-xs text-slate-500">
-          <span className="font-medium">Gaps:</span> {evaluators.gaps.slice(0, 3).join(', ')}
+          <span className="font-medium">No evaluator, appointed or eligible:</span> {evaluators.gaps.slice(0, 3).join(', ')}
           {evaluators.gaps.length > 3 && ` +${evaluators.gaps.length - 3} more`}
         </div>
       )}
-      <div className="mt-2 text-[10px] text-slate-400">
-        *Verify evaluator status in eServices
-      </div>
+      {evaluators.appointedGaps && evaluators.appointedGaps.length > 0 && (
+        <div className="mt-1 text-xs text-slate-500">
+          <span className="font-medium">No appointed evaluator:</span> {evaluators.appointedGaps.length} qualification{evaluators.appointedGaps.length !== 1 ? 's' : ''}
+        </div>
+      )}
     </div>
   );
 };

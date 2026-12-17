@@ -567,39 +567,28 @@ function createESUnitAnalysisService(rawConfig, rawData, esDataService) {
     };
   };
 
-  // Calculate evaluator availability
+  // Calculate evaluator availability. "Appointed" = holds a Skills Evaluator appointment for the qualification;
+  // "eligible" = could be appointed (holds the qual 1+ year with an active SET). Coverage counts either, as before;
+  // appointedGaps lists the qualifications nobody is actually appointed for.
   const calculateEvaluatorAvailability = (members) => {
     const evaluators = [];
     const qualsCovered = new Set();
+    const qualsAppointed = new Set();
+    const activeQuals = new Set();
+    const defOf = (achvID) => (_rawConfig.esAchievements || []).find(def => def.AchvID === achvID);
 
     members.forEach(m => {
-      const quals = getMemberActiveQuals(m.CAPID);
-      const hasSET = quals.some(q => q.AchvID === ES_ACHIEVEMENT_IDS.SET_ACTUAL);
-
-      if (!hasSET) return;
-
-      // Check which qualifications they can evaluate
       const canEvaluate = [];
-      quals.forEach(q => {
-        // Must have held qual for 1+ year
-        if (q.Completed && q.Completed !== '01/01/1900') {
-          const completedDate = new Date(q.Completed);
-          const oneYearAgo = new Date();
-          oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-
-          if (completedDate <= oneYearAgo &&
-              !ES_NO_SKILLS_EVALUATOR_IDS.has(q.AchvID) &&
-              ES_SKILLS_EVALUATOR_ALLOWED_FUNCTIONAL_AREAS.has(
-                (_rawConfig.esAchievements || []).find(def => def.AchvID === q.AchvID)?.FunctionalArea
-              )) {
-            const achvDef = (_rawConfig.esAchievements || []).find(def => def.AchvID === q.AchvID);
-            canEvaluate.push({
-              achvID: q.AchvID,
-              name: achvDef?.Achv || q.AchvID
-            });
-            qualsCovered.add(q.AchvID);
-          }
-        }
+      getMemberActiveQuals(m.CAPID).forEach(q => {
+        const achvDef = defOf(q.AchvID);
+        const area = achvDef?.FunctionalArea;
+        if (ES_NO_SKILLS_EVALUATOR_IDS.has(q.AchvID) || !ES_SKILLS_EVALUATOR_ALLOWED_FUNCTIONAL_AREAS.has(area)) return;
+        activeQuals.add(q.AchvID);
+        const level = _esDataService.getSkillsEvaluatorLevel(m.CAPID, q, area);
+        if (!level) return;
+        canEvaluate.push({ achvID: q.AchvID, name: achvDef?.Achv || q.AchvID, level });
+        qualsCovered.add(q.AchvID);
+        if (level === 'appointed') qualsAppointed.add(q.AchvID);
       });
 
       if (canEvaluate.length > 0) {
@@ -607,42 +596,27 @@ function createESUnitAnalysisService(rawConfig, rawData, esDataService) {
           capid: m.CAPID,
           name: `${m.NameFirst} ${m.NameLast}`,
           rank: m.Rank,
-          canEvaluate
+          canEvaluate,
+          appointedCount: canEvaluate.filter(c => c.level === 'appointed').length
         });
       }
     });
 
-    // Determine gaps - qualifications with active holders but no evaluators
-    const activeQuals = new Set();
-    members.forEach(m => {
-      getMemberActiveQuals(m.CAPID).forEach(q => {
-        if (!ES_NO_SKILLS_EVALUATOR_IDS.has(q.AchvID) &&
-            ES_SKILLS_EVALUATOR_ALLOWED_FUNCTIONAL_AREAS.has(
-              (_rawConfig.esAchievements || []).find(def => def.AchvID === q.AchvID)?.FunctionalArea
-            )) {
-          activeQuals.add(q.AchvID);
-        }
-      });
-    });
-
-    const gaps = [];
-    activeQuals.forEach(achvID => {
-      if (!qualsCovered.has(achvID)) {
-        const achvDef = (_rawConfig.esAchievements || []).find(def => def.AchvID === achvID);
-        gaps.push(achvDef?.Achv || achvID);
-      }
-    });
-
-    const coverage = activeQuals.size > 0
-      ? Math.round((qualsCovered.size / activeQuals.size) * 100)
-      : 0;
+    const nameOf = (achvID) => defOf(achvID)?.Achv || achvID;
+    const gaps = [...activeQuals].filter(id => !qualsCovered.has(id)).map(nameOf);
+    const appointedGaps = [...activeQuals].filter(id => !qualsAppointed.has(id)).map(nameOf);
+    const coverage = activeQuals.size > 0 ? Math.round((qualsCovered.size / activeQuals.size) * 100) : 0;
+    const appointedCoverage = activeQuals.size > 0 ? Math.round((qualsAppointed.size / activeQuals.size) * 100) : 0;
 
     return {
       available: evaluators,
       qualsCovered: Array.from(qualsCovered),
       gaps,
       coverage,
-      evaluatorCount: evaluators.length
+      evaluatorCount: evaluators.length,
+      appointedCount: evaluators.filter(e => e.appointedCount > 0).length,
+      appointedGaps,
+      appointedCoverage
     };
   };
 
@@ -960,7 +934,7 @@ function createESUnitAnalysisService(rawConfig, rawData, esDataService) {
           missingGES: [],
           healthRatio: 0
         },
-        evaluators: { available: [], gaps: [], coverage: 0 },
+        evaluators: { available: [], gaps: [], coverage: 0, appointedCount: 0, appointedGaps: [], appointedCoverage: 0 },
         risks: { singlePointsOfFailure: [], criticalGaps: [], recommendations: [] },
         pipeline: { nearQualification: [], activeTraining: [] }
       };

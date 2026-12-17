@@ -14,69 +14,111 @@ function createESDataService(rawConfig, rawData) {
   const _rawConfig = rawConfig;
   const _rawData = rawData;
 
-  // ES Helper: Check if member is Skills Evaluator for a qualification
-  const checkSkillsEvaluator = (capid, achv, functionalArea, member) => {
-    // Skills Evaluator: Member holds qual for 1+ year AND has active SET achievement
-    // AND the qualification is in an allowed functional area (not badges, patches, pilot ratings, etc.)
-    // AND the qualification is ACTIVE (not expired or training)
-    // AND NOT GES or SET itself
+  // ---- Skills Evaluators --------------------------------------------------------------------------------------
+  // Two different things, and the UI shows them differently:
+  //   appointed - the member has an ACTIVE "Skills Evaluator: <qualification>" task, i.e. they were appointed for it
+  //   eligible  - not appointed, but they hold the qualification (as a current ACTIVE record, for 1+ year since it was
+  //               first earned) and have an active SET, so they could be appointed
+  const normalizeName = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const parseRecordDate = (value) => {
+    if (!value) return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) || date.getFullYear() <= 1901 ? null : date;
+  };
 
-    // Only ES qualifications can have Skills Evaluators
-    if (!ES_SKILLS_EVALUATOR_ALLOWED_FUNCTIONAL_AREAS.has(functionalArea)) {
-      return false;
+  let _appointedIndex = null;
+  const getAppointedIndex = () => {
+    if (_appointedIndex) return _appointedIndex;
+    const taskNames = new Map();
+    (_rawConfig.esTasks || []).forEach(t => {
+      const match = String(t.TaskName || '').match(/^Skills Evaluator:\s*(.+)$/i);
+      if (match) taskNames.set(String(t.TaskID).trim(), normalizeName(match[1]));
+    });
+    const index = new Map();
+    const now = new Date();
+    (_rawData.esMbrTasks || []).forEach(t => {
+      const qualName = taskNames.get(String(t.TaskID).trim());
+      if (!qualName || String(t.Status || '').toUpperCase() !== 'ACTIVE') return;
+      const expires = parseRecordDate(t.Expiration);
+      if (expires && expires < now) return; // a lapsed appointment is not an appointment
+      const capid = String(t.CAPID).trim();
+      if (!index.has(capid)) index.set(capid, new Set());
+      index.get(capid).add(qualName);
+    });
+    _appointedIndex = index;
+    return index;
+  };
+
+  // Which qualifications require each qualification (GTM3 -> GTL, GTM2, ...), from the prerequisite table
+  let _requiredBy = null;
+  const getRequiredBy = () => {
+    if (_requiredBy) return _requiredBy;
+    _requiredBy = new Map();
+    (_rawConfig.esAchvStepAchv || []).forEach(r => {
+      const needed = String(r.OrigAchvID).trim(), needing = String(r.AchvID).trim();
+      if (!_requiredBy.has(needed)) _requiredBy.set(needed, new Set());
+      _requiredBy.get(needed).add(needing);
+    });
+    return _requiredBy;
+  };
+
+  // The date a member first earned a qualification. Renewals restart "Completed", so every record counts, and so does
+  // any higher qualification that requires this one (a member who once held GTL must have held GTM3 by then, even when
+  // CAPWATCH only has a recent GTM3 record). Training/not-approved records don't count: they were never earned.
+  const heldSince = (capid, achvID) => {
+    const mine = {};
+    (_rawData.esMbrAchievements || []).forEach(a => {
+      if (a.CAPID !== capid) return;
+      const status = String(a.Status || '').toUpperCase();
+      if (status !== 'ACTIVE' && status !== 'EXPIRED') return;
+      (mine[a.AchvID] = mine[a.AchvID] || []).push(a);
+    });
+    const implying = new Set([String(achvID)]);
+    const queue = [String(achvID)];
+    while (queue.length) {
+      const next = getRequiredBy().get(queue.shift());
+      (next ? [...next] : []).forEach(id => { if (!implying.has(id)) { implying.add(id); queue.push(id); } });
     }
+    const dates = [];
+    implying.forEach(id => (mine[id] || []).forEach(a => {
+      [a.OriginallyAccomplished, a.Completed].forEach(v => { const d = parseRecordDate(v); if (d) dates.push(d); });
+    }));
+    return dates.length ? new Date(Math.min(...dates.map(d => d.getTime()))) : null;
+  };
 
-    // Cannot be SE for GES, SET, or other restricted qualifications
-    if (ES_NO_SKILLS_EVALUATOR_IDS.has(achv.AchvID)) {
-      return false;
-    }
+  // Returns 'appointed', 'eligible' or null
+  const getSkillsEvaluatorLevel = (capid, achv, functionalArea) => {
+    // Only real ES qualifications can have Skills Evaluators (not badges, patches, pilot ratings, etc.)
+    if (!ES_SKILLS_EVALUATOR_ALLOWED_FUNCTIONAL_AREAS.has(functionalArea)) return null;
+    // Not for GES, SET or the other restricted qualifications
+    if (ES_NO_SKILLS_EVALUATOR_IDS.has(achv.AchvID)) return null;
+    // The qualification itself must be current
+    if (String(achv.Status || '').toUpperCase() !== 'ACTIVE') return null;
 
-    // Qualification must be ACTIVE (not expired or training)
-    const statusUpper = String(achv.Status || '').toUpperCase();
-    if (statusUpper !== 'ACTIVE') {
-      return false;
-    }
+    const achvDef = (_rawConfig.esAchievements || []).find(def => def.AchvID === achv.AchvID);
+    const appointed = getAppointedIndex().get(String(capid).trim());
+    if (appointed && achvDef && appointed.has(normalizeName(achvDef.Achv))) return 'appointed';
 
-    // Check if qualification held for 1+ year
-    const completedDate = achv.Completed && achv.Completed !== '01/01/1900'
-      ? new Date(achv.Completed)
-      : null;
-
-    if (!completedDate) return false;
-
-    const today = new Date();
-    const oneYearAgo = new Date(today);
+    const since = heldSince(capid, achv.AchvID);
+    if (!since) return null;
+    const oneYearAgo = new Date();
     oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+    if (since > oneYearAgo) return null;
 
-    const heldForOneYear = completedDate <= oneYearAgo;
-    if (!heldForOneYear) return false;
-
-    // Check for active SET (Skills Evaluator Training) achievement
-    // SET is AchvID 124 in the ES system
-    const SET_ACHV_ID = '124';
-
+    // SET (Skills Evaluator Training), AchvID 124, must be active
     const hasActiveSET = (_rawData.esMbrAchievements || []).some(a =>
-      a.CAPID === capid &&
-      a.AchvID === SET_ACHV_ID &&
-      String(a.Status || '').toUpperCase() === 'ACTIVE'
+      a.CAPID === capid && a.AchvID === '124' && String(a.Status || '').toUpperCase() === 'ACTIVE'
     );
+    if (!hasActiveSET) return null;
 
-    if (!hasActiveSET) return false;
-
-    // Special requirement for ICUT: Must also be in a communications duty position
-    if (achv.AchvID === '217') { // ICUT
+    // ICUT also needs a communications duty position
+    if (achv.AchvID === '217') {
       const memberDuties = (_rawData.duty || [])
         .filter(d => d.CAPID === capid)
         .map(d => String(d.Duty || '').toUpperCase().trim());
-
-      const hasCommDuty = memberDuties.some(duty =>
-        COMMUNICATIONS_DUTY_POSITIONS.has(duty)
-      );
-
-      if (!hasCommDuty) return false;
+      if (!memberDuties.some(duty => COMMUNICATIONS_DUTY_POSITIONS.has(duty))) return null;
     }
-
-    return true;
+    return 'eligible';
   };
 
   // ES Core: Build ES qualifications for a member
@@ -182,7 +224,7 @@ function createESDataService(rawConfig, rawData) {
       // Check if member holds qual for 1+ year AND has active SET achievement
       // Pass member object for duty checking
       // Cadets typically don't qualify as Skills Evaluators
-      const isSkillsEvaluator = forCadet ? false : checkSkillsEvaluator(capid, achv, functionalArea, member);
+      const skillsEvaluator = forCadet ? null : getSkillsEvaluatorLevel(capid, achv, functionalArea);
 
       return {
         achvID: achv.AchvID,
@@ -196,7 +238,8 @@ function createESDataService(rawConfig, rawData) {
         expirationDate: expirationDate,
         daysTilExpiration: daysTilExpiration,
         isExpiringSoon: isExpiringSoon,
-        isSkillsEvaluator: isSkillsEvaluator,
+        skillsEvaluator: skillsEvaluator,            // 'appointed' | 'eligible' | null
+        isSkillsEvaluator: !!skillsEvaluator,
         // For detail modal
         originallyAccomplished: achv.OriginallyAccomplished,
         authByCAPID: achv.AuthByCAPID,
@@ -260,6 +303,7 @@ function createESDataService(rawConfig, rawData) {
             expirationDate: null,
             daysTilExpiration: null,
             isExpiringSoon: false,
+            skillsEvaluator: null,
             isSkillsEvaluator: false,
             originallyAccomplished: null,
             authByCAPID: null,
@@ -285,6 +329,7 @@ function createESDataService(rawConfig, rawData) {
             expirationDate: null,
             daysTilExpiration: null,
             isExpiringSoon: false,
+            skillsEvaluator: null,
             isSkillsEvaluator: false,
             originallyAccomplished: null,
             authByCAPID: null,
@@ -843,6 +888,7 @@ function createESDataService(rawConfig, rawData) {
   return {
     // Core ES functions
     buildESQualifications,
+    getSkillsEvaluatorLevel,
     buildESPrerequisiteTree,
     getESAchievementTasks,
     checkESQualificationEligibility,
