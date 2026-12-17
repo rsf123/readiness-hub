@@ -1,3 +1,33 @@
+# CAP Readiness Hub 1.13.0
+
+This release works through the open requests from the original Readiness Hub project: safety currency, attendance, commander terms, unit location and a specialty track view, plus two bug fixes and a change to the Skills Evaluator stars.
+
+After updating, **sync CAPWATCH again** (or re-import your ZIP). Unit location reads a CAPWATCH table that earlier versions ignored.
+
+## New
+
+- **Safety briefing currency.** A Safety badge on senior and cadet cards, lists and profiles: green when briefed this month, amber when not yet this month, red when there is no briefing in 90+ days. Both dashboards also show the share of members briefed this month.
+- **Commander term limits.** A command term is 3 years from the date assigned. Operations shows each commander's term end, how many are past term or end within 6 months, and a list of changeovers in the next 12 months. A commander's duty assignment in their profile shows when the term ends.
+- **Attendance log.** Senior and cadet profiles show 90-day and 12-month attendance rates, meetings attended, how many were missed in a row, and the meeting log. Excused absences don't count against the rate.
+- **Unit location.** Unit Overview shows the unit's city, the group above it, that group's ES officer, and the units within 40 miles by distance.
+- **Specialty track view.** Click any specialty track to see the rating ladder (Technician, Senior, Master), the next rating, and whether eServices shows each rating's Professional Development task as complete, pending or not complete. CAPWATCH does not include the track-specific requirements for each rating (courses and time in grade), so those are not listed.
+
+## Changed
+
+- **Skills Evaluator stars are swapped:** a **silver** star means appointed, a **gold** star means eligible but not appointed.
+
+## Fixed
+
+- The Recruiting and Retention and Information Technology track warning ("Enrolled (NONE) but no Duty Position assigned") no longer appears for members who hold the duty. "Director of Recruiting" and "Web Security Administrator" now map to their tracks too.
+- The Orientation Flights report no longer counts cadets 18 and over who never flew as missing. They are grayed out, listed last, and shown as "Aged Out (18+)".
+
+## Notes
+
+- Qualification dates come from CAPWATCH. When eServices shows an older date that CAPWATCH doesn't export, the Hub can differ from eServices.
+- The Hub only reads CAPWATCH. It never changes eServices.
+
+---
+
 # CAP Readiness Hub 1.12.0
 
 The Hub now covers reporting as well as readiness: a Scorecard, Insights and Operations tabs, drill-downs from the ES cards, training and due-date tracking, and a clearer view of who is an appointed Skills Evaluator.
