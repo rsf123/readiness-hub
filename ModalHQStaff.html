@@ -1,0 +1,47 @@
+<script type="text/babel">
+/**
+ * ModalHQStaff.html - who staffs a Group/Wing/Region headquarters.
+ * Includes members assigned to the HQ and members of other units holding a duty position there.
+ */
+const HQStaffModal = ({ isOpen, onClose, title, staff, onSelectMember }) => {
+  if (!isOpen) return null;
+  const rows = [...(staff || [])].sort((a, b) => `${a.NameLast}${a.NameFirst}`.localeCompare(`${b.NameLast}${b.NameFirst}`));
+  const additional = rows.filter(m => m.additionalDuty).length;
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title={title} zIndex={40} maxWidthClass="max-w-5xl">
+      <div className="text-sm text-slate-600 mb-2">
+        {rows.length} staff{additional > 0 && ` (${additional} on additional duty from another unit)`}
+      </div>
+      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+        <table className="w-full">
+          <thead className="bg-slate-50 border-b border-slate-200">
+            <tr>
+              <th className="px-3 py-2 text-left text-xs font-bold text-slate-600 uppercase">Member</th>
+              <th className="px-3 py-2 text-left text-xs font-bold text-slate-600 uppercase">Home unit</th>
+              <th className="px-3 py-2 text-left text-xs font-bold text-slate-600 uppercase">Duty positions here</th>
+              <th className="px-3 py-2 text-left text-xs font-bold text-slate-600 uppercase">Expires</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map(m => (
+              <tr key={m.CAPID} className="cursor-pointer hover:bg-blue-50" onClick={() => onSelectMember && onSelectMember(String(m.CAPID))}>
+                <td className="px-3 py-2 text-sm font-medium text-slate-800">{m.Rank} {m.NameLast}, {m.NameFirst}</td>
+                <td className="px-3 py-2 text-sm text-slate-600">
+                  {m.homeUnit}
+                  {m.additionalDuty && <span className="ml-2 px-2 py-0.5 text-xs rounded-full bg-indigo-100 text-indigo-700">Additional duty</span>}
+                </td>
+                <td className="px-3 py-2 text-sm text-slate-600">{m.hqDuties.length ? m.hqDuties.join(', ') : <span className="text-slate-400">None listed</span>}</td>
+                <td className="px-3 py-2 text-sm text-slate-600">{m.Expiration && !m.Expiration.startsWith('12/31/999') ? m.Expiration : '—'}</td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr><td colSpan={4} className="px-3 py-8 text-center text-slate-500">No staff found for this headquarters.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </Modal>
+  );
+};
+</script>

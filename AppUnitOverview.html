@@ -1832,6 +1832,7 @@ function UnitOverviewSection({
   onSelectMember
 }) {
   const [expandedSection, setExpandedSection] = useState(null);
+  const [hqStaffModalOpen, setHqStaffModalOpen] = useState(false);
   const [timeRange, setTimeRange] = useState(12); // Default 12 months
   const chartRef = useRefLocal(null);
   const chartInstanceRef = useRefLocal(null);
@@ -2123,6 +2124,10 @@ function UnitOverviewSection({
 
   // Open deep dive modal
   const handleDeepDive = (sectionId) => {
+    if (sectionId === 'hq-staff') {
+      setHqStaffModalOpen(true);
+      return;
+    }
     if (sectionId === 'recruiting') {
       setRecruitingRetentionModal({
         isOpen: true,
@@ -2157,18 +2162,33 @@ function UnitOverviewSection({
            unitType.includes('REGION') ? 'Region' : 'Headquarters';
   };
 
-  // Get HQ staff members for command-only view (Mode B)
+  // HQ staff: active members assigned to this HQ, plus members of other units who hold a duty position here.
+  // Shown whether or not sub-units are included, since it describes the HQ itself.
   const hqStaffMembers = useMemo(() => {
-    if (viewMode !== 'command-only' || !dataFiles.members || !unitFilter) return [];
+    if (!isCommandHQ || !dataFiles.members || !unitFilter) return [];
 
-    // Filter to active members assigned to this HQ unit
-    return dataFiles.members.filter(m => {
-      const status = String(m.MbrStatus || '').toUpperCase();
-      const memberOrgId = String(m.ORGID || '').trim();
-      const targetOrgId = String(unitFilter || '').trim();
-      return status === 'ACTIVE' && memberOrgId === targetOrgId;
+    const targetOrgId = String(unitFilter || '').trim();
+    const dutiesHere = new Map();
+    (dataFiles.duty || []).forEach(d => {
+      if (String(d.ORGID || '').trim() !== targetOrgId) return;
+      const capid = String(d.CAPID || '').trim();
+      const label = `${d.Duty}${d.Asst === '1' ? ' (A)' : ''}`;
+      if (!dutiesHere.has(capid)) dutiesHere.set(capid, []);
+      if (!dutiesHere.get(capid).includes(label)) dutiesHere.get(capid).push(label);
     });
-  }, [viewMode, dataFiles.members, unitFilter]);
+
+    return dataFiles.members
+      .filter(m => {
+        if (String(m.MbrStatus || '').toUpperCase() !== 'ACTIVE') return false;
+        return String(m.ORGID || '').trim() === targetOrgId || dutiesHere.has(String(m.CAPID || '').trim());
+      })
+      .map(m => ({
+        ...m,
+        hqDuties: dutiesHere.get(String(m.CAPID || '').trim()) || [],
+        additionalDuty: String(m.ORGID || '').trim() !== targetOrgId,
+        homeUnit: getUnitName(m.ORGID)
+      }));
+  }, [isCommandHQ, dataFiles.members, dataFiles.duty, unitFilter, getUnitName]);
 
   // Dynamic header text based on view mode
   const getHeaderInfo = () => {
@@ -2249,8 +2269,8 @@ function UnitOverviewSection({
       {/* Dashboard Sections */}
       <div className="space-y-3">
 
-        {/* MODE B: Command Unit Only - Show HQ Staff Insights section */}
-        {viewMode === 'command-only' && (
+        {/* Command HQ units: staff insights always show, with or without sub-units */}
+        {isCommandHQ && (
           <HQStaffInsights
             unitType={unitType}
             staffMembers={hqStaffMembers}
@@ -2638,6 +2658,14 @@ function UnitOverviewSection({
           />
         </div>
       </div>
+
+      <HQStaffModal
+        isOpen={hqStaffModalOpen}
+        onClose={() => setHqStaffModalOpen(false)}
+        title={`${getHQLabel()} Staff: ${getUnitName(unitFilter)}`}
+        staff={hqStaffMembers}
+        onSelectMember={onSelectMember}
+      />
     </div>
   );
 }
