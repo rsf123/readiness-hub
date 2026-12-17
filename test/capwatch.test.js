@@ -20,7 +20,7 @@ const goodZip = () => zipOf({
   'MbrAchievements.txt': 'CAPID\r\n',
   'CadetDutyPositions.txt': 'CAPID\r\n',
   'DownLoadDate.txt': 'DownLoadDate\r\n"12/09/2026 7:10:03 AM"\r\n',
-  'Commanders.txt': 'ignored',
+  'MbrAddresses.txt': 'ignored',
 });
 
 const vault = {

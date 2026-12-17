@@ -1,0 +1,248 @@
+<script type="text/babel">
+/**
+ * UtilsOperations.html - attendance, aircraft/O-flights, transfers, commanders, unit directory,
+ * fleet and equipment, safety briefings and pilot currency. Pure builders over CAPWATCH tables.
+ * Needs UtilsDueDates (parseDueDate) and UtilsInsights (helpers).
+ */
+
+const OPS_ATTENDANCE_STREAK = 3; // consecutive unexcused absences that flag a member
+const OPS_CURRENCY_DAYS = 90;
+
+const opsPct = (num, den) => den ? Math.round(num / den * 1000) / 10 : null;
+const opsMonthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+const opsInScope = (orgIds) => { const s = new Set(orgIds.map(id => String(id).trim())); return (org) => s.has(String(org || '').trim()); };
+
+/** Attendance per unit (last 12 months by month) and members at risk of drifting away. */
+const buildAttendance = ({ data, orgIds, unitLabel, today = new Date() }) => {
+  const scoped = opsInScope(orgIds);
+  const since = new Date(today.getFullYear(), today.getMonth() - 11, 1);
+  const recent = new Date(today.getTime() - 90 * 86400000);
+  const meetings = new Map();
+  (data.attendanceMeetings || []).forEach(m => {
+    const date = parseDueDate(m.StartDate);
+    if (date && scoped(m.ORGID) && date <= today) meetings.set(String(m.AttendanceLogID), { orgId: String(m.ORGID).trim(), date, kind: String(m.MemberType || '').toUpperCase() });
+  });
+
+  const months = [];
+  for (let i = 11; i >= 0; i--) months.push(opsMonthKey(new Date(today.getFullYear(), today.getMonth() - i, 1)));
+  const unitStats = new Map(); // org -> { meetings:Set, month: {key:{present,counted}}, present, counted }
+  const perMember = new Map(); // capid -> [{date, present, excused}]
+  (data.attendanceAttendees || []).forEach(a => {
+    const meeting = meetings.get(String(a.AttendanceLogID));
+    if (!meeting) return;
+    const present = insTruthy(a.Present), excused = insTruthy(a.Excused);
+    const capid = String(a.CAPID);
+    if (!perMember.has(capid)) perMember.set(capid, []);
+    perMember.get(capid).push({ date: meeting.date, present, excused });
+    if (meeting.date < since || excused) return; // excused absences don't count against anyone
+    const stats = unitStats.get(meeting.orgId) || { meetings: new Set(), month: {}, present: 0, counted: 0 };
+    const key = opsMonthKey(meeting.date);
+    const bucket = stats.month[key] || { present: 0, counted: 0 };
+    bucket.counted++; stats.counted++;
+    if (present) { bucket.present++; stats.present++; }
+    stats.month[key] = bucket;
+    stats.meetings.add(String(a.AttendanceLogID));
+    unitStats.set(meeting.orgId, stats);
+  });
+
+  const units = [...unitStats.entries()].map(([orgId, s]) => ({
+    orgId, label: unitLabel(orgId), meetings: s.meetings.size, rate: opsPct(s.present, s.counted),
+    monthly: months.map(k => (s.month[k] ? opsPct(s.month[k].present, s.month[k].counted) : null))
+  })).sort((a, b) => insUnitNumber(a.label) - insUnitNumber(b.label));
+
+  const members = insScopeMembers(data, orgIds).filter(m => ['CADET', 'SENIOR', 'LIFE'].includes(String(m.Type || '').toUpperCase()));
+  const atRisk = [];
+  members.forEach(m => {
+    const rows = (perMember.get(String(m.CAPID)) || []).filter(r => !r.excused).sort((a, b) => b.date - a.date);
+    if (!rows.length) return;
+    let streak = 0;
+    for (const r of rows) { if (r.present) break; streak++; }
+    const last90 = rows.filter(r => r.date >= recent);
+    const lastPresent = rows.find(r => r.present);
+    if (streak >= OPS_ATTENDANCE_STREAK) {
+      atRisk.push({
+        capid: String(m.CAPID), name: insName(m), rank: m.Rank || '', type: String(m.Type || '').toUpperCase(), unit: unitLabel(m.ORGID),
+        streak, rate90: opsPct(last90.filter(r => r.present).length, last90.length), lastPresent: lastPresent ? lastPresent.date : null
+      });
+    }
+  });
+  atRisk.sort((a, b) => b.streak - a.streak || a.name.localeCompare(b.name));
+  return { months, units, atRisk };
+};
+
+/** O-flights from the OFlight table (powered flights recorded for cadets) and the unit aircraft list. */
+const buildFlying = ({ data, orgIds, unitLabel, today = new Date() }) => {
+  const scope = new Set(insScopeMembers(data, orgIds, 'CADET').map(m => String(m.CAPID)));
+  const flights = (data.oFlights || []).map(f => ({ ...f, date: parseDueDate(f.FltDate) })).filter(f => f.date);
+  const months = [];
+  for (let i = 11; i >= 0; i--) months.push(opsMonthKey(new Date(today.getFullYear(), today.getMonth() - i, 1)));
+  const inWindow = (f) => months.includes(opsMonthKey(f.date));
+  const mine = flights.filter(f => scope.has(String(f.CAPID)));
+  const byMonth = months.map(key => {
+    const set = mine.filter(f => opsMonthKey(f.date) === key);
+    return { key, flights: set.length, cadets: new Set(set.map(f => String(f.CAPID))).size };
+  });
+  const tails = new Map();
+  mine.filter(inWindow).forEach(f => {
+    const tail = String(f.AcftTailNum || '').trim() || 'Unknown';
+    const row = tails.get(tail) || { tail, flights: 0, hours: 0 };
+    row.flights++; row.hours += Number(f.FltTime) || 0; tails.set(tail, row);
+  });
+  const scoped = opsInScope(orgIds);
+  const aircraft = (data.aircraft || []).filter(a => String(a.Tailno || '').trim() && scoped(a.ORGID)).map(a => ({
+    tail: String(a.Tailno).trim(), type: String(a.ACCode || '').trim(), status: String(a.Status || '').trim(),
+    unit: unitLabel(a.ORGID), hours: a.TTAFCur === '' || a.TTAFCur === undefined ? null : Number(a.TTAFCur), acquired: parseDueDate(a.DateAcq)
+  })).sort((a, b) => a.tail.localeCompare(b.tail));
+  return { months, byMonth, tails: [...tails.values()].sort((a, b) => b.flights - a.flights), aircraft,
+           totals: { flights12m: byMonth.reduce((a, r) => a + r.flights, 0), cadets12m: new Set(mine.filter(inWindow).map(f => String(f.CAPID))).size } };
+};
+
+/** Approved transfers into and out of each unit in the last 12 months, plus the recent list. */
+const buildTransfers = ({ data, orgIds, unitLabel, today = new Date() }) => {
+  const scoped = opsInScope(orgIds);
+  const since = new Date(today.getFullYear(), today.getMonth() - 11, 1);
+  const names = new Map((data.members || []).map(m => [String(m.CAPID), insName(m)]));
+  const rows = (data.transfers || []).map(t => ({
+    capid: String(t.CAPID), date: parseDueDate(t.TransferDate), to: String(t.ToORGID || '').trim(), from: String(t.FromORGID || '').trim(), status: String(t.Status || '').trim()
+  })).filter(t => t.date && t.status.toUpperCase() === 'APPROVED' && (scoped(t.to) || scoped(t.from)));
+  const units = new Map();
+  const bump = (org, field) => { const u = units.get(org) || { orgId: org, label: unitLabel(org), in: 0, out: 0 }; u[field]++; units.set(org, u); };
+  rows.filter(t => t.date >= since).forEach(t => { if (scoped(t.to)) bump(t.to, 'in'); if (scoped(t.from)) bump(t.from, 'out'); });
+  return {
+    units: [...units.values()].map(u => ({ ...u, net: u.in - u.out })).sort((a, b) => insUnitNumber(a.label) - insUnitNumber(b.label)),
+    recent: rows.filter(t => t.date >= new Date(today.getFullYear() - 2, today.getMonth(), 1))
+      .sort((a, b) => b.date - a.date).slice(0, 100)
+      .map(t => ({ capid: t.capid, name: names.get(t.capid) || `CAPID ${t.capid}`, date: t.date, from: unitLabel(t.from), to: unitLabel(t.to) }))
+  };
+};
+
+/** Current commander of each unit with how long they have held the position. */
+const buildCommanders = ({ data, orgIds, unitLabel, today = new Date() }) => {
+  const scoped = opsInScope(orgIds);
+  const members = new Map((data.members || []).map(m => [String(m.CAPID), m]));
+  const byOrg = new Map();
+  (data.commanders || []).forEach(c => { if (scoped(c.ORGID)) byOrg.set(String(c.ORGID).trim(), c); });
+  const units = [...new Set((data.members || []).filter(m => scoped(m.ORGID) && String(m.MbrStatus || '').toUpperCase() === 'ACTIVE').map(m => String(m.ORGID).trim()))];
+  const rows = units.map(orgId => {
+    const c = byOrg.get(orgId);
+    const assigned = c ? parseDueDate(c.DateAsg) : null;
+    const member = c ? members.get(String(c.CAPID)) : null;
+    return {
+      orgId, label: unitLabel(orgId), capid: c ? String(c.CAPID) : null,
+      name: c ? `${c.Rank || ''} ${c.NameLast}, ${c.NameFirst}`.trim() : null,
+      assigned, tenureMonths: assigned ? Math.floor(insDaysBetween(assigned, today) / 30.4) : null,
+      issue: !c ? 'No commander on file' : (member && String(member.MbrStatus || '').toUpperCase() !== 'ACTIVE' ? 'Commander membership not active' : null)
+    };
+  }).sort((a, b) => insUnitNumber(a.label) - insUnitNumber(b.label));
+  return { rows, missing: rows.filter(r => !r.capid).length, newThisYear: rows.filter(r => r.tenureMonths !== null && r.tenureMonths < 12).length };
+};
+
+/** Regular meeting time, upcoming dated events and contact points for each unit. */
+const buildDirectory = ({ data, orgIds, unitLabel, today = new Date() }) => {
+  const scoped = opsInScope(orgIds);
+  const units = new Map();
+  const unit = (org) => { const k = String(org).trim(); if (!units.has(k)) units.set(k, { orgId: k, label: unitLabel(k), meeting: null, events: [], emails: [], phones: [], urls: [] }); return units.get(k); };
+  (data.orgMeetings || []).forEach(m => {
+    if (!scoped(m.ORGID)) return;
+    const date = parseDueDate(m.ActivityDate);
+    const u = unit(m.ORGID);
+    if (!date) u.meeting = { day: String(m.MeetDay || '').trim(), time: String(m.MeetTime || '').trim(), note: String(m.Descr || '').trim() };
+    else if (date >= today) u.events.push({ date, text: String(m.Descr || '').trim() });
+  });
+  (data.orgContacts || []).forEach(c => {
+    if (!scoped(c.ORGID)) return;
+    const value = String(c.Contact || '').trim();
+    if (!value) return;
+    const u = unit(c.ORGID); const type = String(c.Type || '').toUpperCase();
+    if (type === 'EMAIL') u.emails.push(value); else if (type === 'PHONE') u.phones.push(value); else if (type === 'URL') u.urls.push(value);
+  });
+  const rows = [...units.values()].map(u => ({ ...u, events: u.events.sort((a, b) => a.date - b.date).slice(0, 5) }))
+    .sort((a, b) => insUnitNumber(a.label) - insUnitNumber(b.label));
+  const merit = (data.squadronOfMerit || []).filter(r => scoped(r.ORGID)).map(r => ({
+    orgId: String(r.ORGID).trim(), label: unitLabel(r.ORGID), period: `${r.StartStr || ''} – ${r.EndStr || ''}`.trim(),
+    newCadets: Number(r.NewCdt) || 0, renewed: Number(r.TotalRenewed) || 0, mitchell: Number(r.MitchCnt) || 0, earhart: Number(r.EarhCnt) || 0,
+    eaker: Number(r.EakerCnt) || 0, spaatz: Number(r.SpaatzCnt) || 0, wrightBrothers: Number(r.WrightBrosCnt) || 0,
+    encampment: Number(r.FrstEncCnt) || 0, oFlights: Number(r.OFlights) || 0
+  }));
+  return { rows, merit };
+};
+
+/** Vehicles (mileage reporting, maintenance) and equipment inventory. */
+const buildFleet = ({ data, orgIds, unitLabel, today = new Date() }) => {
+  const scoped = opsInScope(orgIds);
+  const yearAgo = new Date(today.getFullYear() - 1, today.getMonth(), today.getDate());
+  const idOf = (v) => String(v || '').trim();
+  const usage = new Map(), maint = new Map();
+  (data.vehicleUsage || []).forEach(u => { const k = idOf(u.cap_id); if (!usage.has(k)) usage.set(k, []); usage.get(k).push({ ...u, date: parseDueDate(u.UsageDate) }); });
+  (data.vehicleMaintenance || []).forEach(m => { const k = idOf(m.cap_id); if (!maint.has(k)) maint.set(k, []); maint.get(k).push({ ...m, date: parseDueDate(m.DateOfMaint) }); });
+  const latestOf = (rows, pattern) => rows.filter(r => r.date && (!pattern || pattern.test(`${r.Remarks} ${r.PartsList}`))).sort((a, b) => b.date - a.date)[0] || null;
+
+  const vehicles = (data.vehicles || []).filter(v => scoped(v.ORGID)).map(v => {
+    const id = idOf(v.cap_id);
+    const uses = (usage.get(id) || []).filter(u => u.date).sort((a, b) => b.date - a.date);
+    const lastUse = uses[0] || null;
+    const oil = latestOf(maint.get(id) || [], /oil|lube/i);
+    const inspection = latestOf(maint.get(id) || [], /inspection/i);
+    const lastMaint = latestOf(maint.get(id) || []);
+    return {
+      id, unit: unitLabel(v.ORGID), description: `${v.yr_mfgr || ''} ${v.make || ''} ${v.veh_type || ''}`.trim(),
+      odometer: lastUse && lastUse.Odometer !== '' ? Number(lastUse.Odometer) : (v.odometer ? Number(v.odometer) : null),
+      lastReported: lastUse ? lastUse.date : null, daysSinceReport: lastUse ? insDaysBetween(lastUse.date, today) : null,
+      miles12m: uses.filter(u => u.date >= yearAgo).reduce((a, u) => a + (Number(u.TotalMiles) || 0), 0),
+      lastOilChange: oil ? oil.date : null, lastInspection: inspection ? inspection.date : null,
+      lastMaintenance: lastMaint ? lastMaint.date : null,
+      cost12m: (maint.get(id) || []).filter(r => r.date && r.date >= yearAgo).reduce((a, r) => a + (Number(r.Cost) || 0), 0)
+    };
+  }).sort((a, b) => a.id.localeCompare(b.id));
+
+  const items = (data.equipment || []).filter(e => scoped(e.ORGID));
+  const countBy = (field) => { const m = new Map(); items.forEach(e => { const k = String(e[field] || '').trim() || 'Unknown'; m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count); };
+  const flagged = items.filter(e => /survey|retire|lost|missing/i.test(String(e.status || ''))).map(e => ({
+    unit: unitLabel(e.ORGID), item: String(e.noun || '').trim(), status: String(e.status || '').trim(), serial: String(e.sernum || '').trim()
+  }));
+  const byUnit = [...new Set(items.map(e => String(e.ORGID).trim()))].map(orgId => ({
+    orgId, label: unitLabel(orgId), items: items.filter(e => String(e.ORGID).trim() === orgId).length
+  })).sort((a, b) => insUnitNumber(a.label) - insUnitNumber(b.label));
+  return { vehicles, equipment: { total: items.length, byStatus: countBy('status'), byType: countBy('noun').slice(0, 15), byUnit, flagged } };
+};
+
+/** Monthly safety briefing participation and pilot currency (takeoffs/landings in the last 90 days). */
+const buildSafetyAndCurrency = ({ data, orgIds, unitLabel, today = new Date() }) => {
+  const members = insScopeMembers(data, orgIds).filter(m => ['CADET', 'SENIOR', 'LIFE'].includes(String(m.Type || '').toUpperCase()));
+  const byCapid = new Map(members.map(m => [String(m.CAPID), m]));
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  const quarterStart = new Date(today.getTime() - 90 * 86400000);
+  const lastDone = new Map();
+  (data.safetyMonthly || []).forEach(b => {
+    const capid = String(b.CAPID); if (!byCapid.has(capid)) return;
+    const done = parseDueDate(b.DateCompleted);
+    if (done && done <= today && (!lastDone.has(capid) || done > lastDone.get(capid))) lastDone.set(capid, done);
+  });
+  const within = (capid, since) => lastDone.has(capid) && lastDone.get(capid) >= since;
+  const units = insUnitRows(members, unitLabel, (unitMembers) => {
+    const month = unitMembers.filter(m => within(String(m.CAPID), monthStart)).length;
+    const quarter = unitMembers.filter(m => within(String(m.CAPID), quarterStart)).length;
+    return { members: unitMembers.length, thisMonth: month, monthPct: opsPct(month, unitMembers.length), last90: quarter, quarterPct: opsPct(quarter, unitMembers.length) };
+  });
+  const overdue = members.filter(m => !within(String(m.CAPID), quarterStart)).map(m => ({
+    capid: String(m.CAPID), name: insName(m), rank: m.Rank || '', unit: unitLabel(m.ORGID), lastDone: lastDone.get(String(m.CAPID)) || null
+  })).sort((a, b) => (a.lastDone ? a.lastDone.getTime() : 0) - (b.lastDone ? b.lastDone.getTime() : 0));
+
+  const since = new Date(today.getTime() - OPS_CURRENCY_DAYS * 86400000);
+  const pilots = new Map();
+  (data.memberCurrency || []).forEach(r => {
+    const capid = String(r.CAPID); if (!byCapid.has(capid)) return;
+    const date = parseDueDate(r.TOLDate); if (!date || date < since || date > today) return;
+    const p = pilots.get(capid) || { dayTO: 0, dayLD: 0, nightTO: 0, nightLD: 0, last: null };
+    const night = /night/i.test(r.TimeofDay), takeoff = /^to/i.test(String(r.Type).trim());
+    p[`${night ? 'night' : 'day'}${takeoff ? 'TO' : 'LD'}`]++;
+    if (!p.last || date > p.last) p.last = date;
+    pilots.set(capid, p);
+  });
+  const currency = [...pilots.entries()].map(([capid, p]) => {
+    const m = byCapid.get(capid);
+    return { capid, name: insName(m), rank: m.Rank || '', unit: unitLabel(m.ORGID), ...p, dayCurrent: p.dayTO >= 3 && p.dayLD >= 3, nightCurrent: p.nightTO >= 3 && p.nightLD >= 3 };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  return { units, overdue, currency, totals: { members: members.length, last90: members.length - overdue.length } };
+};
+</script>

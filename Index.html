@@ -49,6 +49,8 @@
     <?!= include('UtilsDateHelpers') ?>
     <?!= include('UtilsCadetHelpers') ?>
     <?!= include('UtilsDueDates') ?>
+    <?!= include('UtilsInsights') ?>
+    <?!= include('UtilsOperations') ?>
     <?!= include('UtilsScorecard') ?>
 
     <!-- SERVICES (depend on utils & config) -->
@@ -87,6 +89,7 @@
     <?!= include('AppHome') ?>
     <?!= include('AppUpcomingDueDates') ?>
     <?!= include('AppScorecard') ?>
+    <?!= include('AppInsights') ?>
     <?!= include('AppUnitOverview') ?>
     <?!= include('AppSeniorDashboard') ?>
     <?!= include('AppCadetDashboard') ?>
@@ -175,6 +178,8 @@
           { id: 'senior', label: 'Senior Dashboard' },
           { id: 'cadet', label: 'Cadet Dashboard' },
           { id: 'reports', label: 'Reports' },
+          { id: 'insights', label: 'Insights' },
+          { id: 'operations', label: 'Operations' },
           { id: 'scorecard', label: 'Scorecard' },
           { id: 'org', label: 'Org Chart' },
         ];
@@ -7643,6 +7648,14 @@
                 setSelectedTaskMembers, selectedTaskMembers, getMemberEmail, LEVEL_DISPLAY_MAP,
                 setSelectedMemberTaskDetails, selectedMemberTaskDetails, isMobile
               }} />}
+
+              {activeTab === 'insights' && (
+                <InsightsSection dataFiles={dataFiles} unitFilter={unitFilter} getDescendantOrgIds={getDescendantOrgIds} onSelectMember={openEsMember} />
+              )}
+
+              {activeTab === 'operations' && (
+                <OperationsSection dataFiles={dataFiles} unitFilter={unitFilter} getDescendantOrgIds={getDescendantOrgIds} onSelectMember={openEsMember} />
+              )}
 
               {activeTab === 'scorecard' && (
                 <ScorecardSection
