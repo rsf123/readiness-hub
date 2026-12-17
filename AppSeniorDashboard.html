@@ -328,9 +328,9 @@ function SeniorDashboard(props) {
                     {tracksPreview.map((t, i) => {
                       const badgeClass = t.level==='MASTER'?'bg-purple-100 text-purple-700':t.level==='SENIOR'?'bg-blue-100 text-blue-700': t.level==='TECHNICIAN'?'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-600';
                       return (
-                        <span key={i} className={`text-[11px] font-semibold px-2 py-1 rounded border border-slate-200 ${badgeClass}`}>
+                        <TrackLink key={i} capid={m.CAPID} trackName={t.name} className={`text-[11px] font-semibold px-2 py-1 rounded border border-slate-200 ${badgeClass}`}>
                           {normalizeTrackDisplayName(t.name)} • {t.level}
-                        </span>
+                        </TrackLink>
                       );
                     })}
                     {extraTracks > 0 && (
@@ -462,7 +462,7 @@ function SeniorDashboard(props) {
                       <div key={i} className="text-xs flex items-center justify-between bg-slate-50 px-2 py-1 rounded border border-slate-100 group hover:border-blue-200 transition-colors relative cursor-help">
                         <div className="flex items-center font-medium text-slate-700">
                           {t.warningMsg && <div className="mr-1.5" title={t.warningMsg}><WarningTriangle /></div>}
-                          {normalizeTrackDisplayName(t.name)}
+                          <TrackLink capid={m.CAPID} trackName={t.name}>{normalizeTrackDisplayName(t.name)}</TrackLink>
                         </div>
                         <div className={`ml-2 text-[10px] font-bold px-1.5 rounded ${badgeClass}`}>{t.level.substring(0,4)}</div>
                         <div className="absolute left-0 bottom-full mb-1 hidden group-hover:block w-max bg-slate-800 text-white text-xs rounded py-1 px-2 z-50 shadow-lg border border-slate-600">
