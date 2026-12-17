@@ -1,0 +1,36 @@
+# appId is permanent: it is how macOS and Windows tell an update from a second copy of the app.
+appId: io.github.rsf123.readinesshub
+productName: CAP Readiness Hub
+afterPack: build/afterPack.cjs   # ad-hoc signs unsigned macOS builds so they can run at all
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+# No `publish:` block: the release workflow passes it, and it differs by branch.
+mac:
+  category: public.app-category.utilities
+  icon: build/icon.png
+  target:
+    - target: dmg
+      arch: universal
+    - target: zip      # required for macOS auto-update
+      arch: universal
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  gatekeeperAssess: false
+  notarize: false      # CI turns this on when a Developer ID is present
+dmg:
+  artifactName: CAP-Readiness-Hub-${version}.${ext}
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false    # per-user install, no admin rights needed
+  allowToChangeInstallationDirectory: true
+  artifactName: CAP-Readiness-Hub-Setup-${version}.${ext}

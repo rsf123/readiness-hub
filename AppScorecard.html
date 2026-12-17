@@ -1,0 +1,138 @@
+<script type="text/babel">
+/**
+ * ScorecardSection - the wing scorecard: one table per measure, months across, units down.
+ * Covers the selected unit and everything under it.
+ */
+const SCORECARD_STORE_KEY = 'cap_scorecard_history_v1';
+
+const scLoadSnapshots = () => {
+  try { return JSON.parse(localStorage.getItem(SCORECARD_STORE_KEY) || '{}'); } catch (e) { return {}; }
+};
+
+const scFormat = (value, fmt) => {
+  if (value === null || value === undefined) return '–';
+  return fmt === 'pct' ? `${value}%` : String(value);
+};
+
+const ScorecardSection = ({ dataFiles, configFiles, dataService, unitFilter, getDescendantOrgIds, getCadetProtectionStatus, getTlcStatus }) => {
+  const thisYear = new Date().getFullYear();
+  const [year, setYear] = useState(thisYear);
+  const [snapshots, setSnapshots] = useState(scLoadSnapshots);
+
+  const orgIds = useMemo(() => (unitFilter ? getDescendantOrgIds(unitFilter) : []), [unitFilter, dataFiles.organization]);
+
+  const unitLabel = useCallback((orgId) => {
+    const org = (dataFiles.organization || []).find(o => String(o.ORGID || '').trim() === String(orgId || '').trim());
+    if (!org) return `Unit ${orgId}`;
+    return `${org.Wing || ''}-${org.Unit ? org.Unit.replace(/^0+/, '').padStart(3, '0') : '000'}`;
+  }, [dataFiles.organization]);
+
+  const seniors = useMemo(() => {
+    if (!dataService || !unitFilter) return [];
+    try { return dataService.getProcessedMembers(unitFilter, true); } catch (e) { return []; }
+  }, [dataService, unitFilter, dataFiles.members]);
+
+  const scorecard = useMemo(() => buildScorecard({
+    data: dataFiles,
+    config: configFiles || {},
+    orgIds,
+    year,
+    unitLabel,
+    snapshots,
+    live: {
+      seniors,
+      cadetProtectionExpired: (m) => {
+        const status = getCadetProtectionStatus(m);
+        return !!status && status.requiredCourses.some(c => c.status === 'overdue' || c.status === 'missing');
+      },
+      tlcQualified: (m) => {
+        const status = getTlcStatus(m);
+        return !!status && (status.status === 'current' || status.status === 'due-soon');
+      }
+    }
+  }), [dataFiles, configFiles, orgIds, year, unitLabel, snapshots, seniors, getCadetProtectionStatus, getTlcStatus]);
+
+  // Remember this month's current-only values, so next month can show them as history.
+  useEffect(() => {
+    const toSave = scorecard.snapshotsToSave || {};
+    const months = Object.keys(toSave);
+    if (!months.length) return;
+    const merged = { ...snapshots };
+    let changed = false;
+    months.forEach(ym => {
+      const next = { ...(merged[ym] || {}), ...toSave[ym] };
+      if (JSON.stringify(next) !== JSON.stringify(merged[ym] || {})) { merged[ym] = next; changed = true; }
+    });
+    if (changed) {
+      try { localStorage.setItem(SCORECARD_STORE_KEY, JSON.stringify(merged)); } catch (e) { /* storage full or blocked: history just isn't kept */ }
+      setSnapshots(merged);
+    }
+  }, [scorecard]);
+
+  const exportCsv = () => {
+    const blob = new Blob([scorecardCsv(scorecard.sections)], { type: 'text/csv' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `scorecard-${year}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">Scorecard {year}</h2>
+          <p className="text-sm text-slate-600 mt-1">
+            {unitLabel(unitFilter)} and its subordinate units. Past months are rebuilt from the dates in CAPWATCH, so members who have since left are not counted in them.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {[thisYear - 1, thisYear].map(y => (
+            <button key={y} onClick={() => setYear(y)} className={`px-3 py-1.5 text-sm rounded-lg border ${year === y ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}>{y}</button>
+          ))}
+          <button onClick={exportCsv} className="px-3 py-1.5 text-sm rounded-lg border border-blue-600 text-blue-700 hover:bg-blue-50">Export CSV</button>
+        </div>
+      </div>
+
+      {scorecard.sections.map(section => (
+        <div key={section.id} className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2">
+            <h3 className="font-bold text-slate-800">{section.title}</h3>
+            <div className="text-xs text-slate-500">
+              {section.goal && <span className="mr-3">Goal: {section.goal}</span>}
+              {section.savedByApp && <span>Past months show values saved when this page was opened.</span>}
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 border-b border-slate-200">
+                {section.groups && (
+                  <tr>
+                    <th></th>
+                    {section.groups.map(g => <th key={g.label} colSpan={g.span} className="px-2 py-1 text-center text-xs font-bold text-slate-500 uppercase border-l border-slate-200">{g.label}</th>)}
+                  </tr>
+                )}
+                <tr>
+                  <th className="px-3 py-2 text-left text-xs font-bold text-slate-600 uppercase">{section.id.startsWith('es-') ? 'Qualification' : 'Unit'}</th>
+                  {section.columns.map((c, i) => <th key={`${c}-${i}`} className="px-2 py-2 text-right text-xs font-bold text-slate-600 uppercase">{c}</th>)}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {section.rows.map(row => (
+                  <tr key={row.label} className={row.total ? 'bg-slate-50 font-semibold' : ''}>
+                    <td className="px-3 py-1.5 text-slate-800 whitespace-nowrap">{row.label}</td>
+                    {row.cells.map((cell, i) => (
+                      <td key={i} className={`px-2 py-1.5 text-right tabular-nums ${cell === null ? 'text-slate-300' : 'text-slate-700'}`}>{scFormat(cell, section.fmt)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+</script>

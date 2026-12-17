@@ -24,3 +24,16 @@ node_modules/**
 package.json
 package-lock.json
 *.log
+
+# Desktop app (NOT part of the Apps Script project)
+desktop/**
+scripts/**
+test/**
+build/**
+docs/**
+dist/**
+release/**
+.githooks/**
+electron-builder.yml
+tsconfig.json
+tailwind.config.js

@@ -1,0 +1,239 @@
+<script type="text/babel">
+/**
+ * InsightsSection (cadet fitness, encampment, retention) and OperationsSection (attendance, flying, fleet,
+ * commanders and transfers, directory, safety and currency). Both cover the selected unit and its subordinates.
+ */
+const fmtDate = (d) => (d ? d.toLocaleDateString('en-US') : '–');
+const fmtPct = (v) => (v === null || v === undefined ? '–' : `${v}%`);
+
+const InsightStat = ({ label, value, tone = 'slate' }) => {
+  const tones = { slate: 'bg-slate-50 border-slate-200 text-slate-800', green: 'bg-emerald-50 border-emerald-200 text-emerald-800', amber: 'bg-amber-50 border-amber-200 text-amber-800', rose: 'bg-rose-50 border-rose-200 text-rose-800', blue: 'bg-blue-50 border-blue-200 text-blue-800' };
+  return (
+    <div className={`rounded-lg border p-3 ${tones[tone]}`}>
+      <div className="text-2xl font-bold">{value}</div>
+      <div className="text-xs font-medium">{label}</div>
+    </div>
+  );
+};
+
+const InsightCard = ({ title, note, children }) => (
+  <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <div className="px-4 py-3 border-b border-slate-200">
+      <h3 className="font-bold text-slate-800">{title}</h3>
+      {note && <p className="text-xs text-slate-500 mt-0.5">{note}</p>}
+    </div>
+    {children}
+  </div>
+);
+
+const InsightTable = ({ columns, rows, onRowClick, empty = 'Nothing to show.', maxHeight = 'max-h-96' }) => (
+  <div className={`overflow-auto ${maxHeight}`}>
+    <table className="w-full text-sm">
+      <thead className="bg-slate-50 border-b border-slate-200 sticky top-0">
+        <tr>{columns.map(c => <th key={c.label} className={`px-3 py-2 text-xs font-bold text-slate-600 uppercase ${c.right ? 'text-right' : 'text-left'}`}>{c.label}</th>)}</tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100">
+        {rows.map((row, i) => (
+          <tr key={i} className={`${row._total ? 'bg-slate-50 font-semibold' : ''} ${onRowClick && row.capid ? 'cursor-pointer hover:bg-blue-50' : ''}`} onClick={() => onRowClick && row.capid && onRowClick(row.capid)}>
+            {columns.map(c => <td key={c.label} className={`px-3 py-1.5 text-slate-700 ${c.right ? 'text-right tabular-nums' : ''} ${c.nowrap ? 'whitespace-nowrap' : ''}`}>{c.render ? c.render(row) : row[c.key]}</td>)}
+          </tr>
+        ))}
+        {rows.length === 0 && <tr><td colSpan={columns.length} className="px-3 py-8 text-center text-slate-500">{empty}</td></tr>}
+      </tbody>
+    </table>
+  </div>
+);
+
+const InsightTabs = ({ tabs, active, onChange }) => (
+  <div className="flex gap-1 flex-wrap bg-white rounded-xl border border-slate-200 p-1.5 shadow-sm">
+    {tabs.map(t => (
+      <button key={t.id} onClick={() => onChange(t.id)} className={`px-3 py-1.5 rounded-lg text-sm font-medium ${active === t.id ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{t.label}</button>
+    ))}
+  </div>
+);
+
+const useInsightScope = (dataFiles, unitFilter, getDescendantOrgIds) => {
+  const orgIds = useMemo(() => (unitFilter ? getDescendantOrgIds(unitFilter) : []), [unitFilter, dataFiles.organization]);
+  const unitLabel = useCallback((orgId) => {
+    const org = (dataFiles.organization || []).find(o => String(o.ORGID || '').trim() === String(orgId || '').trim());
+    if (!org) return `Unit ${orgId}`;
+    return `${org.Wing || ''}-${org.Unit ? org.Unit.replace(/^0+/, '').padStart(3, '0') : '000'}`;
+  }, [dataFiles.organization]);
+  return { orgIds, unitLabel };
+};
+
+const STATUS_BADGE = {
+  current: ['Current', 'bg-emerald-100 text-emerald-700'], stale: ['Stale', 'bg-amber-100 text-amber-700'],
+  failed: ['Not passed', 'bg-rose-100 text-rose-700'], never: ['Never tested', 'bg-slate-200 text-slate-700']
+};
+
+const InsightsSection = ({ dataFiles, unitFilter, getDescendantOrgIds, onSelectMember }) => {
+  const [tab, setTab] = useState('fitness');
+  const [kind, setKind] = useState('CADET');
+  const { orgIds, unitLabel } = useInsightScope(dataFiles, unitFilter, getDescendantOrgIds);
+  const args = { data: dataFiles, orgIds, unitLabel };
+  const fitness = useMemo(() => (tab === 'fitness' ? buildFitness(args) : null), [tab, dataFiles, orgIds]);
+  const activities = useMemo(() => (tab === 'activities' ? buildActivities(args) : null), [tab, dataFiles, orgIds]);
+  const retention = useMemo(() => (tab === 'retention' ? buildRetention({ ...args, kind }) : null), [tab, dataFiles, orgIds, kind]);
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <h2 className="text-xl font-bold text-slate-900">Cadet & Membership Insights</h2>
+        <p className="text-sm text-slate-600 mt-1">{unitLabel(unitFilter)} and its subordinate units.</p>
+      </div>
+      <InsightTabs active={tab} onChange={setTab} tabs={[{ id: 'fitness', label: 'Fitness (HFZ)' }, { id: 'activities', label: 'Encampment & Activities' }, { id: 'retention', label: 'Retention' }]} />
+
+      {fitness && (<>
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <InsightStat label="Cadets" value={fitness.totals.cadets} />
+          <InsightStat label={`Passed within ${HFZ_STALE_DAYS} days`} value={fitness.totals.current} tone="green" />
+          <InsightStat label="Latest test not passed" value={fitness.people.filter(p => p.status === 'failed').length} tone="rose" />
+          <InsightStat label={`Last pass older than ${HFZ_STALE_DAYS} days`} value={fitness.people.filter(p => p.status === 'stale').length} tone="amber" />
+          <InsightStat label="Never tested" value={fitness.people.filter(p => p.status === 'never').length} />
+        </div>
+        <InsightCard title="By unit">
+          <InsightTable rows={fitness.units} columns={[
+            { label: 'Unit', key: 'label' }, { label: 'Cadets', key: 'cadets', right: true }, { label: 'Current', key: 'current', right: true },
+            { label: 'Stale', key: 'stale', right: true }, { label: 'Not passed', key: 'failed', right: true }, { label: 'Never', key: 'never', right: true },
+            { label: '% current', right: true, render: r => fmtPct(r.currentPct) }]} />
+        </InsightCard>
+        <InsightCard title="Cadets needing a fitness test" note={`Most recent test per cadet. "Stale" is a pass older than ${HFZ_STALE_DAYS} days. Events listed are those attempted and not passed on the latest test.`}>
+          <InsightTable onRowClick={onSelectMember} rows={fitness.people.filter(p => p.status !== 'current')} columns={[
+            { label: 'Cadet', render: r => `${r.rank} ${r.name}`.trim() }, { label: 'Unit', key: 'unit' },
+            { label: 'Status', render: r => <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_BADGE[r.status][1]}`}>{STATUS_BADGE[r.status][0]}</span> },
+            { label: 'Last test', render: r => fmtDate(r.lastTest), nowrap: true }, { label: 'Failed events', render: r => r.failedEvents.join(', ') || '–' }]} />
+        </InsightCard>
+      </>)}
+
+      {activities && (<>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+          <InsightStat label="Cadets" value={activities.totals.cadets} />
+          <InsightStat label="Completed an encampment" value={activities.totals.withEncampment} tone="green" />
+          <InsightStat label="No encampment yet" value={activities.withoutEncampment.length} tone="amber" />
+        </div>
+        <InsightCard title="Encampment by unit">
+          <InsightTable rows={activities.units} columns={[{ label: 'Unit', key: 'label' }, { label: 'Cadets', key: 'cadets', right: true }, { label: 'With encampment', key: 'withEncampment', right: true }, { label: '%', right: true, render: r => fmtPct(r.pct) }]} />
+        </InsightCard>
+        <InsightCard title="Activities completed by year" note="Cadets currently in scope, by activity type.">
+          <InsightTable rows={activities.matrix.map(r => ({ type: r.type, ...Object.fromEntries(activities.years.map((y, i) => [`y${y}`, r.counts[i]])) }))}
+            columns={[{ label: 'Activity', key: 'type' }, ...activities.years.map(y => ({ label: String(y), key: `y${y}`, right: true }))]} />
+        </InsightCard>
+        <InsightCard title="Cadets without an encampment" note="Longest in the program first.">
+          <InsightTable onRowClick={onSelectMember} rows={activities.withoutEncampment} columns={[{ label: 'Cadet', render: r => `${r.rank} ${r.name}`.trim() }, { label: 'Unit', key: 'unit' }, { label: 'Months in CAP', right: true, render: r => r.monthsIn === null ? '–' : r.monthsIn }]} />
+        </InsightCard>
+      </>)}
+
+      {retention && (<>
+        <div className="flex gap-2">
+          {['CADET', 'SENIOR'].map(k => <button key={k} onClick={() => setKind(k)} className={`px-3 py-1.5 text-sm rounded-lg border ${kind === k ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'}`}>{k === 'CADET' ? 'Cadets' : 'Seniors'}</button>)}
+        </div>
+        <InsightCard title={`Retention: ${kind === 'CADET' ? 'cadets' : 'seniors'}`} note="From CAP's month-end statistics. Lost = start + new + rejoined - end, so it is an estimate. CAP publishes these through the previous year.">
+          <InsightTable maxHeight="max-h-[32rem]" rows={[{ ...retention.total, _total: true }, ...retention.units]} columns={[
+            { label: 'Unit', key: 'label' },
+            ...retention.years.map((y, i) => ({ label: String(y), right: true, nowrap: true, render: r => { const c = r.years[i]; return c.end === null ? '–' : `${c.end}${c.retention !== null ? ` · ${c.retention}%` : ''}`; } }))]} />
+          <p className="px-4 py-2 text-xs text-slate-500">Each cell: members at year end · estimated retention for the year.</p>
+        </InsightCard>
+      </>)}
+    </div>
+  );
+};
+
+const OperationsSection = ({ dataFiles, unitFilter, getDescendantOrgIds, onSelectMember }) => {
+  const [tab, setTab] = useState('attendance');
+  const { orgIds, unitLabel } = useInsightScope(dataFiles, unitFilter, getDescendantOrgIds);
+  const args = { data: dataFiles, orgIds, unitLabel };
+  const build = (id, fn) => useMemo(() => (tab === id ? fn(args) : null), [tab, dataFiles, orgIds]);
+  const attendance = build('attendance', buildAttendance);
+  const flying = build('flying', buildFlying);
+  const fleet = build('fleet', buildFleet);
+  const people = useMemo(() => (tab === 'units' ? { commanders: buildCommanders(args), transfers: buildTransfers(args), directory: buildDirectory(args) } : null), [tab, dataFiles, orgIds]);
+  const safety = build('safety', buildSafetyAndCurrency);
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <h2 className="text-xl font-bold text-slate-900">Operations</h2>
+        <p className="text-sm text-slate-600 mt-1">{unitLabel(unitFilter)} and its subordinate units.</p>
+      </div>
+      <InsightTabs active={tab} onChange={setTab} tabs={[{ id: 'attendance', label: 'Attendance' }, { id: 'flying', label: 'Aircraft & O-Flights' }, { id: 'fleet', label: 'Vehicles & Equipment' }, { id: 'units', label: 'Commanders, Transfers & Units' }, { id: 'safety', label: 'Safety & Currency' }]} />
+
+      {attendance && (<>
+        <InsightCard title="Meeting attendance by unit (last 12 months)" note="Share of rostered members present. Excused absences are left out.">
+          <InsightTable rows={attendance.units} columns={[{ label: 'Unit', key: 'label' }, { label: 'Meetings', key: 'meetings', right: true }, { label: 'Rate', right: true, render: r => fmtPct(r.rate) },
+            ...attendance.months.map((m, i) => ({ label: m.slice(5), right: true, render: r => (r.monthly[i] === null ? '–' : `${Math.round(r.monthly[i])}`) }))]} />
+        </InsightCard>
+        <InsightCard title="Members missing meetings" note={`${OPS_ATTENDANCE_STREAK}+ meetings in a row without attending (excused absences skipped). Worth a call before they lapse.`}>
+          <InsightTable onRowClick={onSelectMember} rows={attendance.atRisk} empty="No one is on a streak of missed meetings." columns={[
+            { label: 'Member', render: r => `${r.rank} ${r.name}`.trim() }, { label: 'Type', key: 'type' }, { label: 'Unit', key: 'unit' },
+            { label: 'Missed in a row', key: 'streak', right: true }, { label: '90-day rate', right: true, render: r => fmtPct(r.rate90) }, { label: 'Last attended', render: r => fmtDate(r.lastPresent), nowrap: true }]} />
+        </InsightCard>
+      </>)}
+
+      {flying && (<>
+        <div className="grid grid-cols-2 gap-3 md:w-1/2"><InsightStat label="O-flights, last 12 months" value={flying.totals.flights12m} tone="blue" /><InsightStat label="Cadets flown" value={flying.totals.cadets12m} tone="green" /></div>
+        <InsightCard title="O-flights by month">
+          <InsightTable rows={flying.byMonth} columns={[{ label: 'Month', key: 'key' }, { label: 'Flights', key: 'flights', right: true }, { label: 'Cadets', key: 'cadets', right: true }]} maxHeight="max-h-80" />
+        </InsightCard>
+        <InsightCard title="By aircraft (last 12 months)">
+          <InsightTable rows={flying.tails} columns={[{ label: 'Tail', key: 'tail' }, { label: 'Flights', key: 'flights', right: true }, { label: 'Hours', right: true, render: r => r.hours.toFixed(1) }]} />
+        </InsightCard>
+        <InsightCard title="Aircraft and avionics on the books" note="From the aircraft table: airframe hours are CAP's last recorded figure.">
+          <InsightTable rows={flying.aircraft} columns={[{ label: 'Tail / ID', key: 'tail' }, { label: 'Type', key: 'type' }, { label: 'Status', key: 'status' }, { label: 'Unit', key: 'unit' }, { label: 'Airframe hours', right: true, render: r => (r.hours === null ? '–' : r.hours) }, { label: 'Acquired', render: r => fmtDate(r.acquired), nowrap: true }]} />
+        </InsightCard>
+      </>)}
+
+      {fleet && (<>
+        <InsightCard title="Vehicles" note="Mileage is from the usage reports; oil change and inspection are found by searching the maintenance remarks.">
+          <InsightTable rows={fleet.vehicles} columns={[{ label: 'Vehicle', key: 'id' }, { label: 'Description', key: 'description' }, { label: 'Unit', key: 'unit' },
+            { label: 'Odometer', right: true, render: r => (r.odometer === null ? '–' : r.odometer.toLocaleString()) },
+            { label: 'Last usage report', nowrap: true, render: r => <span className={r.daysSinceReport !== null && r.daysSinceReport > 60 ? 'text-rose-600 font-medium' : ''}>{fmtDate(r.lastReported)}</span> },
+            { label: 'Miles, 12 mo', right: true, render: r => r.miles12m.toLocaleString() }, { label: 'Last oil change', render: r => fmtDate(r.lastOilChange), nowrap: true },
+            { label: 'Last inspection', render: r => fmtDate(r.lastInspection), nowrap: true }, { label: 'Maintenance cost, 12 mo', right: true, render: r => `$${Math.round(r.cost12m).toLocaleString()}` }]} />
+        </InsightCard>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <InsightStat label="Equipment items" value={fleet.equipment.total} tone="blue" />
+          {fleet.equipment.byStatus.slice(0, 3).map(s => <InsightStat key={s.name} label={s.name} value={s.count} />)}
+        </div>
+        <InsightCard title="Equipment by type (top 15)"><InsightTable rows={fleet.equipment.byType} columns={[{ label: 'Type', key: 'name' }, { label: 'Count', key: 'count', right: true }]} maxHeight="max-h-80" /></InsightCard>
+        <InsightCard title="Equipment by unit"><InsightTable rows={fleet.equipment.byUnit} columns={[{ label: 'Unit', key: 'label' }, { label: 'Items', key: 'items', right: true }]} maxHeight="max-h-80" /></InsightCard>
+        <InsightCard title="Equipment needing attention" note="Report of survey, retirement pending, lost or missing."><InsightTable rows={fleet.equipment.flagged} empty="Nothing flagged." columns={[{ label: 'Item', key: 'item' }, { label: 'Unit', key: 'unit' }, { label: 'Status', key: 'status' }, { label: 'Serial', key: 'serial' }]} /></InsightCard>
+      </>)}
+
+      {people && (<>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+          <InsightStat label="Units without a commander on file" value={people.commanders.missing} tone={people.commanders.missing ? 'rose' : 'green'} />
+          <InsightStat label="Commanders in place under a year" value={people.commanders.newThisYear} tone="amber" />
+        </div>
+        <InsightCard title="Commanders"><InsightTable rows={people.commanders.rows} maxHeight="max-h-[28rem]" columns={[{ label: 'Unit', key: 'label' }, { label: 'Commander', render: r => r.name || '–' }, { label: 'Since', render: r => fmtDate(r.assigned), nowrap: true },
+          { label: 'Months', right: true, render: r => (r.tenureMonths === null ? '–' : r.tenureMonths) }, { label: 'Issue', render: r => (r.issue ? <span className="text-rose-600">{r.issue}</span> : '') }]} /></InsightCard>
+        <InsightCard title="Transfers, last 12 months (approved)"><InsightTable rows={people.transfers.units} columns={[{ label: 'Unit', key: 'label' }, { label: 'In', key: 'in', right: true }, { label: 'Out', key: 'out', right: true }, { label: 'Net', key: 'net', right: true }]} maxHeight="max-h-72" /></InsightCard>
+        <InsightCard title="Recent transfers (last 2 years)"><InsightTable onRowClick={onSelectMember} rows={people.transfers.recent} columns={[{ label: 'Member', key: 'name' }, { label: 'Date', render: r => fmtDate(r.date), nowrap: true }, { label: 'From', key: 'from' }, { label: 'To', key: 'to' }]} /></InsightCard>
+        <InsightCard title="Unit directory" note="Regular meeting time, next dated events and contacts on file.">
+          <InsightTable maxHeight="max-h-[32rem]" rows={people.directory.rows} columns={[{ label: 'Unit', key: 'label' },
+            { label: 'Meets', render: r => (r.meeting ? [r.meeting.day, r.meeting.time !== '1900' ? r.meeting.time : '', r.meeting.note].filter(Boolean).join(' · ') : '–') },
+            { label: 'Next events', render: r => r.events.map(e => `${fmtDate(e.date)} ${e.text}`).join('; ') || '–' }, { label: 'Email', render: r => r.emails[0] || '–' }, { label: 'Phone', render: r => r.phones[0] || '–' }]} />
+        </InsightCard>
+        {people.directory.merit.length > 0 && (
+          <InsightCard title="Squadron of Merit"><InsightTable rows={people.directory.merit} columns={[{ label: 'Unit', key: 'label' }, { label: 'Period', key: 'period' }, { label: 'New cadets', key: 'newCadets', right: true }, { label: 'Renewed', key: 'renewed', right: true },
+            { label: 'Mitchell', key: 'mitchell', right: true }, { label: 'Earhart', key: 'earhart', right: true }, { label: 'Eaker', key: 'eaker', right: true }, { label: 'Spaatz', key: 'spaatz', right: true }, { label: 'First encampment', key: 'encampment', right: true }, { label: 'O-flights', key: 'oFlights', right: true }]} /></InsightCard>
+        )}
+      </>)}
+
+      {safety && (<>
+        <InsightCard title="Monthly safety briefing participation" note="Members with a briefing recorded this month, and in the last 90 days.">
+          <InsightTable rows={safety.units} columns={[{ label: 'Unit', key: 'label' }, { label: 'Members', key: 'members', right: true }, { label: 'This month', key: 'thisMonth', right: true }, { label: '%', right: true, render: r => fmtPct(r.monthPct) }, { label: 'Last 90 days', key: 'last90', right: true }, { label: '%', right: true, render: r => fmtPct(r.quarterPct) }]} maxHeight="max-h-72" />
+        </InsightCard>
+        <InsightCard title="No safety briefing in the last 90 days" note="Longest since last briefing first.">
+          <InsightTable onRowClick={onSelectMember} rows={safety.overdue} columns={[{ label: 'Member', render: r => `${r.rank} ${r.name}`.trim() }, { label: 'Unit', key: 'unit' }, { label: 'Last briefing', render: r => fmtDate(r.lastDone), nowrap: true }]} />
+        </InsightCard>
+        <InsightCard title={`Pilot currency (last ${OPS_CURRENCY_DAYS} days)`} note="Takeoffs and landings logged in CAPWATCH. Current here means 3 of each by day or by night; confirm against the regulation before relying on it.">
+          <InsightTable onRowClick={onSelectMember} rows={safety.currency} empty="No takeoff/landing records in the last 90 days." columns={[{ label: 'Pilot', render: r => `${r.rank} ${r.name}`.trim() }, { label: 'Unit', key: 'unit' },
+            { label: 'Day T/O · LDG', render: r => `${r.dayTO} · ${r.dayLD}` }, { label: 'Night T/O · LDG', render: r => `${r.nightTO} · ${r.nightLD}` },
+            { label: 'Day', render: r => (r.dayCurrent ? 'Current' : '–') }, { label: 'Night', render: r => (r.nightCurrent ? 'Current' : '–') }, { label: 'Last', render: r => fmtDate(r.last), nowrap: true }]} />
+        </InsightCard>
+      </>)}
+    </div>
+  );
+};
+</script>

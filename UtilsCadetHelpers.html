@@ -34,6 +34,16 @@ const getPublicAchievementNumber = (achievementID) => {
   return CADET_PUBLIC_ACHIEVEMENT_NUMBERS[id] || parseInt(achievementID) || null;
 };
 
+// CAP rule: completing Cadet Protection Advanced also renews Basic, so Basic expires from
+// whichever of the two was completed last.
+const resolveCadetProtectionDates = (basicDates, advancedDates) => {
+  const latest = (dates) => (dates || []).reduce((best, date) => (!best || date > best ? date : best), null);
+  const ownBasic = latest(basicDates);
+  const advanced = latest(advancedDates);
+  const renewedByAdvanced = Boolean(advanced && (!ownBasic || advanced > ownBasic));
+  return { basic: renewedByAdvanced ? advanced : ownBasic, advanced, basicRenewedByAdvanced: renewedByAdvanced };
+};
+
 // Get the rank insignia URL for an achievement
 const getRankInsigniaUrl = (achievementID) => {
   const id = achievementID?.toString();

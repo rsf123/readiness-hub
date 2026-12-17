@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# No direct commits to main or dev. One-off override: git commit --no-verify
+branch="$(git rev-parse --abbrev-ref HEAD)"
+if [ "$branch" = "main" ] || [ "$branch" = "dev" ]; then
+  echo "✖ Direct commits to '$branch' are blocked. Create a branch: git switch -c feature/<name>" >&2
+  exit 1
+fi

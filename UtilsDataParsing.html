@@ -1,4 +1,27 @@
 <script type="text/babel">
+/**
+ * Removes the excluded units (see EXCLUDED_UNIT_NUMBERS) from freshly parsed CAPWATCH tables, so no screen,
+ * report or count can include them. Their members, duty positions and statistics go with them, and any unit
+ * that reported to an excluded unit is re-parented to that unit's parent so the org tree stays connected.
+ */
+const dropExcludedUnits = (raw, excludedNumbers) => {
+  const numbers = excludedNumbers || (typeof EXCLUDED_UNIT_NUMBERS !== 'undefined' ? EXCLUDED_UNIT_NUMBERS : []);
+  const unitNumber = (o) => String(o.Unit || '').replace(/^0+/, '').padStart(3, '0');
+  const excluded = new Map((raw.organization || [])
+    .filter(o => numbers.includes(unitNumber(o)))
+    .map(o => [String(o.ORGID).trim(), String(o.NextLevel || '').trim()]));
+  if (!excluded.size) return raw;
+  const parentOf = (id) => { let p = id, guard = 0; while (excluded.has(p) && guard++ < 20) p = excluded.get(p); return p; };
+  (raw.organization || []).forEach(o => {
+    const next = String(o.NextLevel || '').trim();
+    if (excluded.has(next)) o.NextLevel = parentOf(next);
+  });
+  Object.keys(raw).forEach(key => {
+    if (Array.isArray(raw[key])) raw[key] = raw[key].filter(row => !excluded.has(String(row.ORGID === undefined ? '' : row.ORGID).trim()));
+  });
+  return raw;
+};
+
 const parseCSV = (text) => {
   if (!text || typeof text !== 'string') return [];
   const lines = text.split('\n').filter(l => l.trim());

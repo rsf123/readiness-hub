@@ -1,0 +1,353 @@
+// The qualification rules live in the shared HTML files; compile and run them as the app does.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const vm = require('node:vm');
+const Babel = require('@babel/standalone');
+
+const context = vm.createContext({ console, window: {} });
+for (const file of ['ConfigConstants', 'UtilsDataParsing', 'UtilsCadetHelpers', 'UtilsDueDates', 'UtilsInsights', 'UtilsOperations', 'UtilsScorecard', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
+  const code = [...readFileSync(`${file}.html`, 'utf8').matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
+  vm.runInContext(Babel.transform(code, { presets: ['env'] }).code, context);
+}
+
+const day = (s) => new Date(`${s}T12:00:00`);
+const dates = (basic, advanced) => context.resolveCadetProtectionDates(basic.map(day), advanced.map(day));
+
+test('a later Advanced course renews Basic', () => {
+  const result = dates(['2025-01-10'], ['2026-03-01']);
+  assert.equal(result.basic.getTime(), day('2026-03-01').getTime());
+  assert.equal(result.basicRenewedByAdvanced, true);
+});
+
+test('a later Basic renewal resets Basic, and leaves Advanced alone', () => {
+  const result = dates(['2025-01-10', '2026-05-05'], ['2026-03-01']);
+  assert.equal(result.basic.getTime(), day('2026-05-05').getTime());
+  assert.equal(result.advanced.getTime(), day('2026-03-01').getTime());
+  assert.equal(result.basicRenewedByAdvanced, false);
+});
+
+test('Advanced alone satisfies Basic; no courses means none', () => {
+  assert.equal(dates([], ['2026-03-01']).basic.getTime(), day('2026-03-01').getTime());
+  assert.equal(dates([], []).basic, null);
+});
+
+// Planning Section Chief (64) lists AOBD (67) and GBD (68) as separate prerequisite rows.
+const psc = (held) => {
+  const names = { 55: 'MS', 64: 'PSC', 67: 'AOBD', 68: 'GBD', 70: 'GTM3', 71: 'UDF', 180: 'IS-800' };
+  const config = {
+    esAchievements: Object.entries(names).map(([AchvID, Achv]) => ({ AchvID, Achv })),
+    esAchvStepAchv: ['67', '68', '180'].map((OrigAchvID) => ({ AchvID: '64', OrigAchvID })),
+  };
+  const data = { esMbrAchievements: held.map((AchvID) => ({ CAPID: '1', AchvID, Status: 'ACTIVE' })) };
+  const service = context.createESDataService(config, data);
+  return service.checkESQualificationEligibility('64', { CAPID: '1', Type: 'SENIOR', DOB: '01/01/1980' });
+};
+
+test('PSC accepts AOBD without GBD, and GBD without AOBD', () => {
+  assert.equal(psc(['67', '70', '180']).eligible, true);
+  assert.equal(psc(['68', '55', '180']).eligible, true);
+});
+
+test('PSC still needs one of AOBD/GBD, the other prerequisites and cross-training', () => {
+  assert.deepEqual([...psc(['180']).reasons], ['One of: AOBD OR GBD']);
+  assert.deepEqual([...psc(['67', '70']).reasons], ['IS-800']);
+  assert.deepEqual([...psc(['67', '180']).reasons], ['Cross-training requirement']);
+});
+
+test('the installer version matches the version the app displays', () => {
+  const shown = readFileSync('ConfigConstants.html', 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
+  assert.equal(require('../package.json').version, shown);
+});
+
+test('Field Operations counts each GTM once, however many levels they hold', () => {
+  const config = { esAchievements: [] };
+  const held = { 1: ['69', '70', '126', '127'], 2: ['70', '126'], 3: ['70'], 4: ['71'] };
+  const data = {
+    members: Object.keys(held).map((CAPID) => ({ CAPID, ORGID: '9', MbrStatus: 'ACTIVE', Type: 'SENIOR', NameFirst: 'A', NameLast: CAPID })),
+    esMbrAchievements: Object.entries(held).flatMap(([CAPID, ids]) => ids.map((AchvID) => ({ CAPID, AchvID, Status: 'ACTIVE' }))),
+  };
+  const fieldOps = context.createESUnitAnalysisService(config, data, context.createESDataService(config, data)).analyzeUnit('9').teams.fieldOps;
+  assert.equal(fieldOps.positionCounts.GTM, 3);
+  assert.equal(fieldOps.positionCounts.GTM3, 3);
+  assert.equal(fieldOps.positionCounts.GTM1, 1);
+});
+
+// Upcoming due dates and training progress
+const today = new Date(2026, 5, 1);
+const person = (CAPID, extra = {}) => ({ CAPID, NameFirst: 'A', NameLast: `N${CAPID}`, Type: 'SENIOR', Rank: 'Maj', ...extra });
+const dueItems = (args) => context.buildDueDateItems({ today, ...args });
+
+test('due dates: membership, ES, Cadet Protection and TLC are listed soonest first, beyond 90 days dropped', () => {
+  const seniors = [person('1', { Expiration: '06/20/2026' }), person('2', { Expiration: '12/01/2026' }), person('3', { Expiration: '05/20/2026' })];
+  const items = dueItems({
+    seniors,
+    esExpiring: [{ capid: '1', name: 'A N1', qualification: 'GTM3', expiration: '06/10/2026' }],
+    getCadetProtectionStatus: (m) => m.CAPID === '2' ? { requiredCourses: [{ status: 'missing', label: 'Basic' }] } : { requiredCourses: [{ status: 'due-soon', label: 'Basic', expirationDate: new Date(2026, 5, 30) }] },
+    getTlcStatus: (m) => m.CAPID === '1' ? { course: 'TLC Basic', expirationDate: new Date(2026, 6, 15) } : null
+  });
+  const summary = Array.from(items, (i) => `${i.capid}:${i.category}:${i.severity}`);
+  assert.deepEqual(summary, [
+    '2:cadet-protection:overdue',
+    '3:membership:overdue',
+    '1:es:critical',
+    '1:membership:critical',
+    '1:cadet-protection:critical',
+    '3:cadet-protection:critical',
+    '1:tlc:warning'
+  ]);
+  assert.ok(!items.some((i) => i.capid === '2' && i.category === 'membership'), 'Dec expiration is outside the window');
+  assert.equal(items.find((i) => i.capid === '3' && i.category === 'membership').daysUntil, -12);
+});
+
+test('due dates: cadets get time-in-grade and birthday milestones', () => {
+  const cadet = person('9', { Type: 'CADET', DOB: '07/01/2008', Expiration: '12/31/9999', nextAchievement: 5, promotionStatus: { status: 'TIME_PENDING' }, timeInGrade: { eligibleDate: 'Jun 20, 2026' } });
+  const items = dueItems({ cadets: [cadet] });
+  assert.deepEqual(Array.from(items, (i) => i.label), ['Time in grade met for achievement 5', 'Turns 18: annual Cadet Protection begins']);
+});
+
+test('progress groups sort cadets by readiness and seniors by level state', () => {
+  const cadets = [
+    person('1', { Type: 'CADET', nextAchievement: 3, promotionStatus: { status: 'READY' } }),
+    person('2', { Type: 'CADET', nextAchievement: 4, promotionStatus: { status: 'TIME_PENDING', message: '5 days until eligible' } })
+  ];
+  const seniors = [person('3', { levelsProgress: { L1: { status: 'completed' }, L2P1: { status: 'ready' }, L3: { status: 'in-progress', percent: 40 } } })];
+  const groups = Object.fromEntries(context.buildProgressGroups({ seniors, cadets }).map((g) => [g.id, g.members.length]));
+  assert.deepEqual([groups['cadet-ready'], groups['cadet-time'], groups['senior-ready'], groups['senior-progress']], [1, 1, 1, 1]);
+});
+
+// Scorecard
+const sc = (data, extra = {}) => context.buildScorecard({
+  data, orgIds: ['1'], year: 2026, today: new Date(2026, 5, 15), unitLabel: (id) => `RI-00${id}`, ...extra
+});
+const member = (CAPID, Type, extra = {}) => ({ CAPID, Type, ORGID: '1', MbrStatus: 'ACTIVE', Joined: '01/01/2020', Expiration: '12/31/2030', ...extra });
+const section = (card, id) => card.sections.find((x) => x.id === id);
+const row = (card, id, label) => Array.from(section(card, id).rows.find((r) => r.label === label).cells);
+
+test('scorecard membership is rebuilt from join and expiration dates, and stops at the current month', () => {
+  const data = { members: [
+    member('1', 'SENIOR'),
+    member('2', 'SENIOR', { Joined: '03/10/2026' }),
+    member('3', 'CADET', { MbrStatus: 'EXPIRED', Expiration: '02/15/2026' })
+  ] };
+  const card = sc(data);
+  assert.deepEqual(row(card, 'membership-overall', 'Seniors').slice(0, 7), [1, 1, 2, 2, 2, 2, null]);
+  assert.deepEqual(row(card, 'membership-overall', 'Cadets').slice(0, 4), [1, 0, 0, 0]);
+});
+
+test('scorecard prefers the month-end counts CAP published', () => {
+  const data = { members: [member('1', 'SENIOR')], orgStats: [{ ORGID: '1', MbrType: 'SENIOR', CntType: 'TOTAL   ', Quantity: '40', CntDate: '01/31/2026' }] };
+  assert.equal(row(sc(data), 'membership-seniors', 'RI-001')[0], 40);
+  assert.equal(row(sc(data), 'membership-seniors', 'RI-001')[1], 1);
+});
+
+test('scorecard Yeager is the share of seniors holding it as of each month', () => {
+  const data = { members: [member('1', 'SENIOR'), member('2', 'SENIOR')], seniorAwards: [{ CAPID: '1', Award: 'YEAGER', Completed: '02/20/2026' }] };
+  assert.deepEqual(row(sc(data), 'yeager', 'RI-001').slice(0, 3), [0, 50, 50]);
+});
+
+test('scorecard Master Ratings counts Aerospace Master holders from their completion date', () => {
+  const data = { members: [member('1', 'SENIOR')], tracks: [{ CAPID: '1', Track: 'AEROSPACE', TrackLevel: 'MASTER', Completed: '03/05/2026' }] };
+  assert.deepEqual(row(sc(data), 'master', 'RI-001').slice(0, 4), [0, 0, 1, 1]);
+});
+
+test('scorecard ES counts use the qualification dates, not just current status', () => {
+  const data = { members: [member('1', 'SENIOR')], esMbrAchievements: [
+    { CAPID: '1', AchvID: '68', Status: 'ACTIVE', Completed: '04/01/2026', Expiration: '01/01/1900' },
+    { CAPID: '1', AchvID: '67', Status: 'EXPIRED', Completed: '01/01/2024', Expiration: '03/15/2026' }
+  ] };
+  const card = sc(data);
+  assert.deepEqual(row(card, 'es-base', 'GBD').slice(0, 5), [0, 0, 0, 1, 1]);
+  assert.deepEqual(row(card, 'es-base', 'AOBD').slice(0, 5), [1, 1, 0, 0, 0]);
+});
+
+test('scorecard safety participation is members with a briefing that month', () => {
+  const data = { members: [member('1', 'SENIOR'), member('2', 'CADET')], safetyMonthly: [{ CAPID: '1', DateCompleted: '03/12/2026' }] };
+  assert.deepEqual(row(sc(data), 'safety', 'RI-001').slice(0, 4), [0, 0, 50, 0]);
+});
+
+test('scorecard keeps current-only measures for later months', () => {
+  const data = { members: [member('1', 'SENIOR')] };
+  const live = { cadetProtectionExpired: () => true };
+  const first = sc(data, { live, today: new Date(2026, 5, 15) });
+  assert.equal(row(first, 'cpp-expired', 'RI-001')[5], 1);
+  const saved = JSON.parse(JSON.stringify(first.snapshotsToSave));
+  const later = sc(data, { live, today: new Date(2026, 6, 15), snapshots: saved });
+  assert.deepEqual(row(later, 'cpp-expired', 'RI-001').slice(4, 8), [null, 1, 1, null]);
+});
+
+test('scorecard exports to CSV with quoting', () => {
+  const csv = context.scorecardCsv([{ title: 'A, B', columns: ['Jan'], rows: [{ label: 'RI-001', cells: [3] }, { label: 'x', cells: [null] }] }]);
+  assert.equal(csv, '"A, B"\n"","Jan"\n"RI-001","3"\n"x",""\n');
+});
+
+// Insights and operations
+const today2 = new Date(2026, 5, 15);
+const base = { unitLabel: (id) => `RI-00${id}`, orgIds: ['1', '2'], today: today2 };
+const cdt = (CAPID, extra = {}) => ({ CAPID, Type: 'CADET', ORGID: '1', MbrStatus: 'ACTIVE', NameLast: `L${CAPID}`, NameFirst: 'F', Joined: '01/01/2025', ...extra });
+const arr = (x) => Array.from(x);
+
+test('fitness: classifies each cadet by their latest test and names the failed events', () => {
+  const data = { members: [cdt('1'), cdt('2'), cdt('3'), cdt('4')], cadetHFZ: [
+    { CAPID: '1', DateTaken: '05/01/2026', IsPassed: 'True' },
+    { CAPID: '2', DateTaken: '11/01/2025', IsPassed: 'True' },
+    { CAPID: '4', DateTaken: '04/01/2026', IsPassed: 'False', PacerRun: 'n/a', CurlUp: 'n/a', PushUp: 'n/a', SitAndReach: 'n/a' },
+    { CAPID: '3', DateTaken: '03/01/2026', IsPassed: 'False', PushUp: '10', PushUpPassed: '0', CurlUp: '40', CurlUpPassed: '1', MileRun: 'n/a', SitAndReach: '5', SitAndReachWaiver: '1' },
+    { CAPID: '3', DateTaken: '01/01/2025', IsPassed: 'True' }
+  ] };
+  const r = context.buildFitness({ data, ...base });
+  assert.deepEqual(arr(r.people.map((p) => `${p.capid}:${p.status}`)), ['3:failed', '4:never', '2:stale', '1:current']);
+  assert.deepEqual(arr(r.people[0].failedEvents), ['Push-up']);
+  assert.equal(r.units[0].currentPct, 25);
+});
+
+test('activities: finds cadets without an encampment and counts activity types by year', () => {
+  const data = { members: [cdt('1'), cdt('2', { Joined: '01/01/2023' })], cadetActivities: [
+    { CAPID: '1', Type: 'ENCAMP', Completed: '07/20/2025' }, { CAPID: '1', Type: 'NFAP', Completed: '07/01/2026' }
+  ] };
+  const r = context.buildActivities({ data, ...base });
+  assert.deepEqual(arr(r.withoutEncampment.map((c) => c.capid)), ['2']);
+  assert.equal(r.units[0].pct, 50);
+  assert.deepEqual(arr(r.years), [2025, 2026]);
+});
+
+test('retention: estimates members lost from start + gained - end', () => {
+  const rows = [
+    ['TOTAL', '12/31/2024', 100], ['TOTAL', '12/31/2025', 95], ['NEW', '03/31/2025', 10], ['REJOIN', '06/30/2025', 2]
+  ].map(([CntType, CntDate, Quantity]) => ({ ORGID: '1', MbrType: 'CADET', CntType, CntDate, Quantity }));
+  const r = context.buildRetention({ data: { orgStats: rows }, ...base, yearsBack: 2 });
+  const y = r.total.years[1];
+  assert.deepEqual([y.year, y.start, y.end, y.gained, y.lost, y.retention], [2025, 100, 95, 12, 17, 83]);
+});
+
+test('attendance: unit rate ignores excused absences and flags unexcused streaks', () => {
+  const meetings = [1, 2, 3, 4].map((n) => ({ AttendanceLogID: String(n), ORGID: '1', MemberType: 'ALL', StartDate: `0${n}/10/2026 6:30:00 PM` }));
+  const at = (id, CAPID, Present, Excused = 'False') => ({ AttendanceLogID: String(id), CAPID, Present, Excused });
+  const data = { members: [cdt('1'), cdt('2')], attendanceMeetings: meetings, attendanceAttendees: [
+    at(1, '1', 'True'), at(2, '1', 'False'), at(3, '1', 'False'), at(4, '1', 'False'),
+    at(1, '2', 'True'), at(2, '2', 'True'), at(3, '2', 'False', 'True'), at(4, '2', 'True')
+  ] };
+  const r = context.buildAttendance({ data, ...base });
+  assert.equal(r.units[0].rate, 57.1);
+  assert.deepEqual(arr(r.atRisk.map((m) => [m.capid, m.streak])).flat(), ['1', 3]);
+});
+
+test('transfers: counts approved moves in and out of each unit', () => {
+  const t = (CAPID, from, to, Status = 'Approved') => ({ CAPID, FromORGID: from, ToORGID: to, TransferDate: '03/01/2026', Status });
+  const r = context.buildTransfers({ data: { members: [cdt('1')], transfers: [t('1', '9', '1'), t('2', '1', '2'), t('3', '1', '2', 'Rejected')] }, ...base });
+  assert.deepEqual(arr(r.units.map((u) => `${u.orgId}:${u.in}/${u.out}`)), ['1:1/1', '2:1/0']);
+});
+
+test('commanders: reports missing commanders and tenure', () => {
+  const data = { members: [cdt('1'), cdt('2', { ORGID: '2' })], commanders: [{ ORGID: '1', CAPID: '9', DateAsg: '01/15/2026', NameLast: 'C', NameFirst: 'D', Rank: 'Maj' }] };
+  const r = context.buildCommanders({ data, ...base });
+  assert.equal(r.missing, 1);
+  assert.equal(r.rows[0].tenureMonths, 4);
+});
+
+test('fleet: finds last mileage report and the last oil change', () => {
+  const data = { vehicles: [{ cap_id: '38001', ORGID: '1', yr_mfgr: '2012', make: 'FORD', veh_type: 'Van', odometer: '100' }],
+    vehicleUsage: [{ cap_id: '38001     ', UsageDate: '05/05/2026', Odometer: '500', TotalMiles: '40' }, { cap_id: '38001', UsageDate: '01/05/2026', Odometer: '450', TotalMiles: '30' }],
+    vehicleMaintenance: [{ cap_id: '38001', DateOfMaint: '02/01/2026', Remarks: 'Oil Change', PartsList: '', Cost: '50' }],
+    equipment: [{ ORGID: '1', noun: 'Radio', status: 'Active' }, { ORGID: '1', noun: 'Radio', status: 'Report of Survey In Prog' }] };
+  const r = context.buildFleet({ data, ...base });
+  assert.deepEqual([r.vehicles[0].odometer, r.vehicles[0].miles12m, r.vehicles[0].daysSinceReport], [500, 70, 41]);
+  assert.equal(r.vehicles[0].lastOilChange.getMonth(), 1);
+  assert.equal(r.equipment.flagged.length, 1);
+});
+
+test('safety and currency: monthly briefing participation and 90-day takeoff/landing counts', () => {
+  const to = (CAPID, Type, d) => ({ CAPID, Type, TimeofDay: 'Day', TOLDate: d });
+  const data = { members: [{ ...cdt('1'), Type: 'SENIOR' }, { ...cdt('2'), Type: 'SENIOR' }],
+    safetyMonthly: [{ CAPID: '1', DateCompleted: '06/02/2026' }, { CAPID: '2', DateCompleted: '01/01/2026' }],
+    memberCurrency: [...[1, 2, 3].flatMap((i) => [to('1', 'TO', `05/0${i}/2026`), to('1', 'LNDG', `05/0${i}/2026`)]), to('2', 'TO', '01/01/2026')] };
+  const r = context.buildSafetyAndCurrency({ data, ...base });
+  assert.deepEqual(arr(r.overdue.map((m) => m.capid)), ['2']);
+  assert.equal(r.units[0].monthPct, 50);
+  assert.equal(r.currency.length, 1);
+  assert.equal(r.currency[0].dayCurrent, true);
+});
+
+test('scorecard lists every ES qualification the dashboards count, once, with names from the config', () => {
+  const config = { esAchievements: [{ AchvID: '57', Achv: 'MP - SAR/DR Mission Pilot' }, { AchvID: '55', Achv: 'MS - Mission Scanner' }] };
+  const card = sc({ members: [member('1', 'SENIOR')] }, { config });
+  const labels = Array.from(card.sections.filter((x) => x.id.startsWith('es-') && x.id !== 'es-other').flatMap((x) => x.rows.map((r) => r.label)));
+  assert.ok(labels.includes('MP - SAR/DR Mission Pilot') && labels.includes('MS - Mission Scanner'));
+  assert.ok(['GTL', 'GTM1', 'GTM2', 'GTM3', 'UDF', 'TMP', 'UASMP', 'UAST', 'LO', 'IC3', 'IC2', 'IC1', 'PSC'].every((c) => labels.some((l) => l.startsWith(c))), 'every counted position has a row');
+  assert.equal(new Set(labels).size, labels.length, 'no position is listed twice');
+  assert.equal(labels.filter((l) => l.startsWith('GBD')).length, 1);
+  const baseLabels = Array.from(card.sections.find((x) => x.id === 'es-base').rows.map((r) => r.label));
+  assert.ok(baseLabels.includes('GBD') && baseLabels.includes('AOBD'), 'GBD and AOBD are under Mission Base');
+});
+
+test('scorecard: first achievement within 8 weeks counts only cadets whose 8 weeks are up', () => {
+  const data = { members: [
+    member('1', 'CADET', { Joined: '01/05/2026' }), member('2', 'CADET', { Joined: '01/05/2026' }), member('3', 'CADET', { Joined: '05/20/2026' })
+  ], cadetAchvAprs: [
+    { CAPID: '1', CadetAchvID: '1', Status: 'APR', DateMod: '02/20/2026' },
+    { CAPID: '2', CadetAchvID: '1', Status: 'APR', DateMod: '04/01/2026' },
+    { CAPID: '3', CadetAchvID: '1', Status: 'APR', DateMod: '05/25/2026' }
+  ] };
+  const cells = row(sc(data), 'cadet-curry', 'RI-001');
+  assert.deepEqual([cells[0], cells[1], cells[2], cells[5]], [null, null, 50, 50]); // cadet 3's 8 weeks are not up yet in June
+});
+
+test('units numbered 000 are removed from every table, and their children are re-parented', () => {
+  const raw = {
+    organization: [{ ORGID: '1', Unit: '001', NextLevel: '9' }, { ORGID: '2', Unit: '000', NextLevel: '1' }, { ORGID: '3', Unit: '034', NextLevel: '2' }],
+    members: [{ CAPID: 'a', ORGID: '1' }, { CAPID: 'b', ORGID: '2' }], duty: [{ CAPID: 'a', ORGID: '2' }, { CAPID: 'a', ORGID: '1' }], orgStats: [{ ORGID: '2' }]
+  };
+  context.dropExcludedUnits(raw);
+  assert.deepEqual(Array.from(raw.members.map((m) => m.CAPID)), ['a']);
+  assert.equal(raw.duty.length, 1);
+  assert.equal(raw.orgStats.length, 0);
+  assert.deepEqual(Array.from(raw.organization.map((o) => `${o.ORGID}>${o.NextLevel}`)), ['1>9', '3>1']);
+});
+
+// Skills Evaluators: appointed (an active "Skills Evaluator: X" task) vs eligible (SET + qualification held 1+ year)
+const seService = (achievements, tasks = []) => context.createESDataService(
+  { esAchievements: [
+      { AchvID: '68', Achv: 'GBD - Ground Branch Director', FunctionalArea: 'OPS-Emergency_Services' },
+      { AchvID: '70', Achv: 'GTM3 - Ground Team Member Level 3', FunctionalArea: 'OPS-Emergency_Services' },
+      { AchvID: '71', Achv: 'UDF - Urban Direction Finding Team', FunctionalArea: 'OPS-Emergency_Services' },
+      { AchvID: '257', Achv: 'UASMP - sUAS Mission Pilot', FunctionalArea: 'OPS-Emergency_Services' },
+      { AchvID: '69', Achv: 'GTL - Ground Team Leader', FunctionalArea: 'OPS-Emergency_Services' },
+      { AchvID: '124', Achv: 'SET - Skills Evaluator Training', FunctionalArea: 'OPS-Emergency_Services' }],
+    esAchvStepAchv: [{ AchvID: '69', OrigAchvID: '70' }],
+    esTasks: [{ TaskID: '1484', TaskName: 'Skills Evaluator: UASMP - sUAS Mission Pilot' }, { TaskID: '1168', TaskName: 'Skills Evaluator: UDF - Urban Direction Finding Team' }] },
+  { esMbrAchievements: achievements, esMbrTasks: tasks, duty: [] });
+const qual = (AchvID, OriginallyAccomplished, Completed, Status = 'ACTIVE') => ({ CAPID: '1', AchvID, Status, OriginallyAccomplished, Completed, Expiration: '01/01/2999' });
+const level = (svc, id, area = 'OPS-Emergency_Services', status = 'ACTIVE') => svc.getSkillsEvaluatorLevel('1', { AchvID: id, Status: status }, area);
+
+test('skills evaluator: appointed beats eligible, and eligibility uses the date the qualification was first earned', () => {
+  const recent = new Date(); recent.setMonth(recent.getMonth() - 3);
+  const fresh = `${recent.getMonth() + 1}/${recent.getDate()}/${recent.getFullYear()}`;
+  const svc = seService([
+    qual('124', '01/23/2003', fresh), qual('68', '05/21/2006', '12/11/2025'),
+    qual('71', '04/11/2008', fresh),                 // renewed recently, first earned long ago
+    qual('70', fresh, fresh),                         // only just earned
+    qual('257', fresh, fresh)                         // new, but appointed
+  ], [{ CAPID: '1', TaskID: '1484', Status: 'ACTIVE', Expiration: '01/01/1900' }]);
+  assert.deepEqual([level(svc, '68'), level(svc, '71'), level(svc, '70'), level(svc, '257')], ['eligible', 'eligible', null, 'appointed']);
+});
+
+test('skills evaluator: no SET means nobody is merely eligible, and lapsed appointments do not count', () => {
+  const noSet = seService([qual('68', '05/21/2006', '12/11/2025')]);
+  assert.equal(level(noSet, '68'), null);
+  const lapsed = seService([qual('257', '01/01/2020', '01/01/2020'), qual('124', '01/01/2020', '01/01/2020')], [{ CAPID: '1', TaskID: '1484', Status: 'ACTIVE', Expiration: '01/01/2021' }]);
+  assert.equal(level(lapsed, '257'), 'eligible');
+  const expiredQual = seService([qual('257', '01/01/2020', '01/01/2020', 'EXPIRED')], [{ CAPID: '1', TaskID: '1484', Status: 'ACTIVE', Expiration: '01/01/1900' }]);
+  assert.equal(level(expiredQual, '257', undefined, 'EXPIRED'), null);
+  assert.equal(level(noSet, '68', 'Communications') , null);
+});
+
+test('skills evaluator: holding a higher qualification that requires it counts toward how long a qualification has been held', () => {
+  const recent = new Date(); recent.setMonth(recent.getMonth() - 3);
+  const fresh = `${recent.getMonth() + 1}/${recent.getDate()}/${recent.getFullYear()}`;
+  // GTM3 only has a recent record, but the member earned GTL (which requires GTM3) in 2007, since expired
+  const svc = seService([qual('124', '01/23/2003', fresh), qual('70', fresh, fresh), qual('69', '10/16/2004', '02/11/2007', 'EXPIRED')]);
+  assert.equal(level(svc, '70'), 'eligible');
+  // A GTL still in training was never earned, so it proves nothing
+  const training = seService([qual('124', '01/23/2003', fresh), qual('70', fresh, fresh), qual('69', '01/10/2020', '01/10/2020', 'TRAINING')]);
+  assert.equal(level(training, '70'), null);
+});

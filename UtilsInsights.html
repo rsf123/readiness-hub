@@ -1,0 +1,163 @@
+<script type="text/babel">
+/**
+ * UtilsInsights.html - cadet fitness, encampment/activities and membership retention.
+ * Pure builders over CAPWATCH tables (members, cadetHFZ, cadetActivities, orgStats). Needs UtilsDueDates (parseDueDate).
+ */
+
+const HFZ_STALE_DAYS = 180; // a passing fitness test older than this is shown as "stale"
+
+const insTruthy = (v) => ['1', 'true', 'y', 'yes'].includes(String(v === undefined || v === null ? '' : v).trim().toLowerCase());
+const insName = (m) => `${m.NameLast}, ${m.NameFirst}`;
+const insDaysBetween = (a, b) => Math.floor((b - a) / 86400000);
+const insUnitNumber = (label) => Number((String(label).match(/(\d+)$/) || [0, 0])[1]);
+
+const insScopeMembers = (data, orgIds, kind) => {
+  const scope = new Set(orgIds.map(id => String(id).trim()));
+  return (data.members || []).filter(m =>
+    scope.has(String(m.ORGID || '').trim()) &&
+    String(m.MbrStatus || '').toUpperCase() === 'ACTIVE' &&
+    (!kind || String(m.Type || '').toUpperCase() === kind)
+  );
+};
+
+const insUnitRows = (members, unitLabel, perUnit) => {
+  const ids = [...new Set(members.map(m => String(m.ORGID).trim()))]
+    .sort((a, b) => insUnitNumber(unitLabel(a)) - insUnitNumber(unitLabel(b)));
+  return ids.map(orgId => ({ orgId, label: unitLabel(orgId), ...perUnit(members.filter(m => String(m.ORGID).trim() === orgId)) }));
+};
+
+const HFZ_EVENTS = [
+  { key: 'aerobic', label: 'Aerobic', fields: ['PacerRun', 'MileRun'] },
+  { key: 'CurlUp', label: 'Curl-up', fields: ['CurlUp'] },
+  { key: 'PushUp', label: 'Push-up', fields: ['PushUp'] },
+  { key: 'SitAndReach', label: 'Sit & reach', fields: ['SitAndReach'] }
+];
+
+/** Events attempted on a test that were not passed (waived or not-attempted events don't count). */
+const hfzFailedEvents = (test) => HFZ_EVENTS.filter(event => event.fields.some(field => {
+  const value = String(test[field] === undefined ? '' : test[field]).trim().toLowerCase();
+  return value && value !== 'n/a' && !insTruthy(test[`${field}Passed`]) && !insTruthy(test[`${field}Waiver`]);
+})).map(event => event.label);
+
+const buildFitness = ({ data, orgIds, unitLabel, today = new Date() }) => {
+  const cadets = insScopeMembers(data, orgIds, 'CADET');
+  const latest = new Map();
+  (data.cadetHFZ || []).forEach(test => {
+    const date = parseDueDate(test.DateTaken);
+    if (!date) return;
+    // CAPWATCH holds empty "not passed" placeholder rows (every event n/a); those are not attempts.
+    const attempted = HFZ_EVENTS.some(e => e.fields.some(f => { const v = String(test[f] === undefined ? '' : test[f]).trim().toLowerCase(); return v && v !== 'n/a'; }));
+    if (!attempted && !insTruthy(test.IsPassed)) return;
+    const capid = String(test.CAPID);
+    if (!latest.has(capid) || date > latest.get(capid).date) latest.set(capid, { date, test });
+  });
+
+  const people = cadets.map(m => {
+    const last = latest.get(String(m.CAPID));
+    const passed = last ? insTruthy(last.test.IsPassed) : false;
+    const days = last ? insDaysBetween(last.date, today) : null;
+    const status = !last ? 'never' : !passed ? 'failed' : days > HFZ_STALE_DAYS ? 'stale' : 'current';
+    return {
+      capid: String(m.CAPID), name: insName(m), rank: m.Rank || '', unit: unitLabel(m.ORGID), orgId: String(m.ORGID).trim(),
+      lastTest: last ? last.date : null, daysSince: days, status,
+      failedEvents: last && !passed ? hfzFailedEvents(last.test) : []
+    };
+  });
+
+  const units = insUnitRows(cadets, unitLabel, (unitCadets) => {
+    const mine = people.filter(p => unitCadets.some(m => String(m.CAPID) === p.capid));
+    const count = (status) => mine.filter(p => p.status === status).length;
+    return { cadets: mine.length, current: count('current'), stale: count('stale'), failed: count('failed'), never: count('never'),
+             currentPct: mine.length ? Math.round(count('current') / mine.length * 1000) / 10 : null };
+  });
+
+  const failedByEvent = {};
+  people.forEach(p => p.failedEvents.forEach(e => { failedByEvent[e] = (failedByEvent[e] || 0) + 1; }));
+  const order = { failed: 0, never: 1, stale: 2, current: 3 };
+  return {
+    units,
+    people: people.sort((a, b) => order[a.status] - order[b.status] || (b.daysSince || 0) - (a.daysSince || 0) || a.name.localeCompare(b.name)),
+    failedByEvent,
+    totals: { cadets: people.length, current: people.filter(p => p.status === 'current').length }
+  };
+};
+
+const buildActivities = ({ data, orgIds, unitLabel, today = new Date() }) => {
+  const cadets = insScopeMembers(data, orgIds, 'CADET');
+  const byCapid = new Map(cadets.map(m => [String(m.CAPID), m]));
+  const encamped = new Set();
+  const typeByYear = new Map();
+  (data.cadetActivities || []).forEach(a => {
+    const capid = String(a.CAPID);
+    if (!byCapid.has(capid)) return;
+    const type = String(a.Type || '').trim().toUpperCase();
+    const date = parseDueDate(a.Completed);
+    if (type === 'ENCAMP') encamped.add(capid);
+    if (!date) return;
+    const key = `${String(a.Type || '').trim() || 'Other'}|${date.getFullYear()}`;
+    typeByYear.set(key, (typeByYear.get(key) || 0) + 1);
+  });
+
+  const units = insUnitRows(cadets, unitLabel, (unitCadets) => {
+    const withEncampment = unitCadets.filter(m => encamped.has(String(m.CAPID))).length;
+    return { cadets: unitCadets.length, withEncampment, pct: unitCadets.length ? Math.round(withEncampment / unitCadets.length * 1000) / 10 : null };
+  });
+
+  const without = cadets.filter(m => !encamped.has(String(m.CAPID))).map(m => {
+    const joined = parseDueDate(m.Joined);
+    return { capid: String(m.CAPID), name: insName(m), rank: m.Rank || '', unit: unitLabel(m.ORGID),
+             monthsIn: joined ? Math.floor(insDaysBetween(joined, today) / 30.4) : null };
+  }).sort((a, b) => (b.monthsIn || 0) - (a.monthsIn || 0));
+
+  const years = [...new Set([...typeByYear.keys()].map(k => Number(k.split('|')[1])))].sort((a, b) => b - a).slice(0, 5).reverse();
+  const types = [...new Set([...typeByYear.keys()].map(k => k.split('|')[0]))];
+  const matrix = types.map(type => ({ type, counts: years.map(y => typeByYear.get(`${type}|${y}`) || 0) }))
+    .filter(r => r.counts.some(Boolean)).sort((a, b) => b.counts.reduce((x, y) => x + y, 0) - a.counts.reduce((x, y) => x + y, 0));
+  return { units, withoutEncampment: without, years, matrix, totals: { cadets: cadets.length, withEncampment: cadets.length - without.length } };
+};
+
+/**
+ * Year-by-year membership flow from CAP's month-end statistics. Lost members are estimated:
+ * start + new + rejoined - end. Needs ORGStatistics, which CAP publishes through the previous year.
+ */
+const buildRetention = ({ data, orgIds, unitLabel, kind = 'CADET', yearsBack = 6 }) => {
+  const scope = new Set(orgIds.map(id => String(id).trim()));
+  const cells = new Map(); // `${org}|${year}|${type}` -> { total: {month, qty}, new, rejoin }
+  const years = new Set();
+  (data.orgStats || []).forEach(r => {
+    const org = String(r.ORGID).trim();
+    if (!scope.has(org) || String(r.MbrType || '').trim().toUpperCase() !== kind) return;
+    const type = String(r.CntType || '').trim().toUpperCase();
+    const date = parseDueDate(r.CntDate);
+    if (!date || !['TOTAL', 'NEW', 'REJOIN'].includes(type)) return;
+    const year = date.getFullYear();
+    years.add(year);
+    const key = `${org}|${year}`;
+    const cell = cells.get(key) || { endMonth: -1, end: 0, gained: 0 };
+    const qty = Number(r.Quantity) || 0;
+    if (type === 'TOTAL') { if (date.getMonth() > cell.endMonth) { cell.endMonth = date.getMonth(); cell.end = qty; } }
+    else cell.gained += qty;
+    cells.set(key, cell);
+  });
+
+  const last = Math.max(...years, 0);
+  const span = [];
+  for (let y = last - yearsBack + 1; y <= last; y++) span.push(y);
+  const rowFor = (orgList) => span.map(year => {
+    let start = 0, end = 0, gained = 0, any = false;
+    orgList.forEach(org => {
+      const cur = cells.get(`${org}|${year}`), prev = cells.get(`${org}|${year - 1}`);
+      if (!cur) return;
+      any = true; end += cur.end; gained += cur.gained; start += prev ? prev.end : 0;
+    });
+    if (!any || !start) return { year, start: any ? start : null, end: any ? end : null, gained: any ? gained : null, lost: null, retention: null };
+    const lost = Math.max(0, start + gained - end);
+    return { year, start, end, gained, lost, retention: Math.round((1 - lost / start) * 1000) / 10 };
+  });
+
+  const orgsWithData = [...new Set([...cells.keys()].map(k => k.split('|')[0]))];
+  const units = orgsWithData.map(org => ({ orgId: org, label: unitLabel(org), years: rowFor([org]) }))
+    .sort((a, b) => insUnitNumber(a.label) - insUnitNumber(b.label));
+  return { kind, years: span, units, total: { label: 'All units in scope', years: rowFor(orgsWithData) } };
+};
+</script>

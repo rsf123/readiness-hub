@@ -1,0 +1,99 @@
+name: Release
+
+#   dev  → prerelease vX.Y.Z-beta.<run>  (update channel "beta")
+#   main → release    vX.Y.Z             (update channel "latest")
+on:
+  push:
+    branches: [dev, main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - '.github/workflows/ci.yml'
+      - '.githooks/**'
+      - '.gitignore'
+      - '.claspignore'
+      - 'screenshots/**'
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Create the release once, so the two desktop jobs do not race to create it.
+  setup:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          FLAGS=--latest
+          if [ "$GITHUB_REF_NAME" = "dev" ]; then VERSION="${VERSION}-beta.${GITHUB_RUN_NUMBER}"; FLAGS=--prerelease; fi
+          if EXISTING=$(gh release view "v$VERSION" --json targetCommitish -q .targetCommitish 2>/dev/null); then
+            if [ "$EXISTING" != "$GITHUB_SHA" ]; then
+              echo "::error::v$VERSION was already released from another commit. Bump the version in package.json and ConfigConstants.html."
+              exit 1
+            fi
+          else
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes $FLAGS
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: setup
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, name: macOS, flag: --mac }
+          - { os: windows-latest, name: Windows, flag: --win }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Stamp the version
+        shell: bash
+        run: npm version --no-git-tag-version --allow-same-version "${{ needs.setup.outputs.version }}"
+      - run: npm run build
+      - name: Package and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Signing is opt-in and macOS only: CSC_LINK on Windows would sign the .exe with the Apple cert.
+          CSC_LINK: ${{ matrix.name == 'macOS' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.name == 'macOS' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.name == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.name == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.name == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+        run: |
+          NOTARIZE=false
+          if [ -n "$CSC_LINK" ] && [ -n "$APPLE_ID" ]; then
+            NOTARIZE=true
+          fi
+          if [ -z "$CSC_LINK" ]; then
+            echo "No signing identity: building unsigned."
+            # Unset, not just empty: electron-builder reads an empty CSC_LINK as a file path.
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          TYPE=release
+          [ "$GITHUB_REF_NAME" = "dev" ] && TYPE=prerelease
+          npx electron-builder ${{ matrix.flag }} --publish always \
+            --config.publish.provider=github \
+            --config.publish.owner="${GITHUB_REPOSITORY_OWNER}" \
+            --config.publish.repo="${GITHUB_REPOSITORY#*/}" \
+            --config.publish.releaseType=$TYPE \
+            --config.mac.notarize=$NOTARIZE

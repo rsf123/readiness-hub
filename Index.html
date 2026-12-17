@@ -48,6 +48,10 @@
     <?!= include('UtilsDataParsing') ?>
     <?!= include('UtilsDateHelpers') ?>
     <?!= include('UtilsCadetHelpers') ?>
+    <?!= include('UtilsDueDates') ?>
+    <?!= include('UtilsInsights') ?>
+    <?!= include('UtilsOperations') ?>
+    <?!= include('UtilsScorecard') ?>
 
     <!-- SERVICES (depend on utils & config) -->
     <?!= include('ServicesESDataService') ?>
@@ -71,6 +75,8 @@
     <?!= include('ModalESQualification') ?>
     <?!= include('ModalESSkillTree') ?>
     <?!= include('ModalESReadiness') ?>
+    <?!= include('ModalESDrillDown') ?>
+    <?!= include('ModalHQStaff') ?>
     <?!= include('ModalSeniorProfile') ?>
     <?!= include('ModalCadetProfile') ?>
     <?!= include('ModalLevelDetail') ?>
@@ -81,6 +87,9 @@
 
     <!-- APP SECTIONS (depend on everything) -->
     <?!= include('AppHome') ?>
+    <?!= include('AppUpcomingDueDates') ?>
+    <?!= include('AppScorecard') ?>
+    <?!= include('AppInsights') ?>
     <?!= include('AppUnitOverview') ?>
     <?!= include('AppSeniorDashboard') ?>
     <?!= include('AppCadetDashboard') ?>
@@ -151,6 +160,7 @@
         const [orgStatsService, setOrgStatsService] = useState(null);
         const [recruitingRetentionModal, setRecruitingRetentionModal] = useState({ isOpen: false });
         const [esReadinessModal, setESReadinessModal] = useState({ isOpen: false, analysis: null });
+        const [esDrillDown, setESDrillDown] = useState({ isOpen: false });
         const [currentPage, setCurrentPage] = useState(1);
         const [selectedCadet, setSelectedCadet] = useState(null);
         const [filterStatus, setFilterStatus] = useState('ALL');
@@ -168,6 +178,9 @@
           { id: 'senior', label: 'Senior Dashboard' },
           { id: 'cadet', label: 'Cadet Dashboard' },
           { id: 'reports', label: 'Reports' },
+          { id: 'insights', label: 'Insights' },
+          { id: 'operations', label: 'Operations' },
+          { id: 'scorecard', label: 'Scorecard' },
           { id: 'org', label: 'Org Chart' },
         ];
 
@@ -289,6 +302,9 @@
           loadData();
         }, [fetchFromServer, processPayload]);
 
+        // Desktop app only: reload the data when a CAPWATCH sync or import finishes.
+        useEffect(() => window.desktop?.onDataUpdated(() => fetchFromServer()), [fetchFromServer]);
+
         const levelPathMap = useMemo(() => deriveLevelPathMap(configFiles.paths || []), [configFiles.paths]);
 
         const unitChildrenMap = useMemo(() => {
@@ -377,6 +393,17 @@
             } else {
                 setShowAllDescendants(false);
             }
+        };
+
+        // Open a member's profile from an ES drill-down (seniors and cadets have separate profiles).
+        const openEsMember = (capid) => {
+          const senior = processedData.find(m => m.CAPID === capid);
+          if (senior) return setSelectedMemberProfile(senior);
+          const cadet = processedCadets.find(c => c.CAPID === capid);
+          if (cadet) return setSelectedCadet(cadet);
+          // Not in the selected unit's lists (e.g. a member of another unit with a duty here).
+          const raw = (dataFiles.members || []).find(m => String(m.CAPID) === String(capid));
+          if (raw && String(raw.Type || '').toUpperCase() !== 'CADET') setSelectedMemberProfile(buildMemberProfileData(raw));
         };
 
         const buildMemberProfileData = (member) => {
@@ -866,16 +893,11 @@
             }
           });
           map.forEach(entry => {
-            const pickLatest = (dates) => {
-              if (!dates || dates.length === 0) return null;
-              return dates.reduce((latest, date) => (date > latest ? date : latest), dates[0]);
-            };
             const pickLatestRecord = (records) => {
               if (!records || records.length === 0) return null;
               return records.reduce((latest, record) => (record.date > latest.date ? record : latest), records[0]);
             };
-            entry.basic = pickLatest(entry.basic);
-            entry.advanced = pickLatest(entry.advanced);
+            Object.assign(entry, resolveCadetProtectionDates(entry.basic, entry.advanced));
             entry.tlc = pickLatestRecord(entry.tlc);
           });
           return map;
@@ -993,7 +1015,7 @@
 
           const basicNote = !effectiveBasicRequired && effectiveBasicEligible
             ? 'Eligible at 17; required annually at 18.'
-            : null;
+            : completion.basicRenewedByAdvanced ? 'Renewed by the Advanced course.' : null;
           const basicLabel = isCadet ? 'Cadet Protection - Cadet Course' : 'Cadet Protection - Basic Course';
           const advancedLabel = 'Cadet Protection - Advanced Course';
           const basic = buildCourseStatus({
@@ -7470,7 +7492,7 @@
 
         return (
           <div className="min-h-screen bg-slate-50 font-sans text-slate-900 pb-20">
-            <header className="bg-blue-900 text-white shadow sticky top-0 z-50 px-3 sm:px-4 py-2 md:py-3 flex flex-col md:flex-row justify-between items-center gap-2 md:gap-4">
+            <header className="bg-blue-900 text-white shadow sticky top-0 z-50 px-3 sm:px-4 py-2 md:py-3 flex flex-col md:flex-row md:flex-wrap justify-between items-center gap-2 md:gap-4">
               <div className="flex flex-col md:flex-row items-start md:items-center gap-2 md:gap-3 w-full md:w-auto">
                 {/* Logo and title - hidden on mobile */}
                 <div className="hidden md:flex items-center gap-3 min-w-0">
@@ -7478,7 +7500,7 @@
                       <img src={window.APP_CONFIG.logoUrl} alt="Logo" className="w-10 h-10 object-contain mr-2" />
                     )}
                     <div className="min-w-0">
-                      <h1 className="text-xl font-bold leading-tight">{window.APP_CONFIG?.appShortName || APP_SHORT_NAME}</h1>
+                      <h1 className="text-xl font-bold leading-tight whitespace-nowrap">{window.APP_CONFIG?.appShortName || APP_SHORT_NAME}</h1>
                       <p className="text-xs text-blue-200">Sync: {formatSyncTime(lastUpdated)}</p>
                     </div>
                 </div>
@@ -7510,8 +7532,8 @@
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 w-full md:w-auto flex-wrap md:flex-nowrap">
-                 <div className="relative flex-1 min-w-[180px] md:w-64">
+              <div className="flex items-center gap-3 w-full md:w-auto md:flex-auto flex-wrap">
+                 <div className="relative flex-1 min-w-[230px]">
                     <Icon name="Search" className="absolute left-3 top-2 text-blue-300 w-4 h-4" />
                     <input type="text" placeholder="Search members, duties..." value={searchQuery} onChange={(e)=>setSearchQuery(e.target.value)} className="w-full pl-9 pr-3 py-1.5 bg-blue-800 border border-blue-700 text-white placeholder-blue-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-400 text-sm" />
                  </div>
@@ -7523,12 +7545,12 @@
                    <Icon name="Menu" className="w-4 h-4" /> Menu
                  </button>
 
-                 <nav className="hidden md:flex space-x-1 bg-blue-800 p-1 rounded-lg shrink-0 overflow-x-auto w-full md:w-auto max-w-full">
+                 <nav className="hidden md:flex md:flex-auto space-x-1 bg-blue-800 p-1 rounded-lg overflow-x-auto max-w-full">
                     {navItems.map(tab => (
                        <button
                          key={tab.id}
                          onClick={() => setActiveTab(tab.id)}
-                         className={`px-3 py-1.5 rounded text-sm font-semibold whitespace-nowrap transition-all ${
+                         className={`flex-auto px-3 py-1.5 rounded text-sm font-semibold whitespace-nowrap transition-all ${
                            activeTab === tab.id ? 'bg-white text-blue-900 shadow-sm' : 'text-blue-200 hover:text-white'
                          }`}
                        >
@@ -7584,6 +7606,11 @@
                   dataFiles={dataFiles}
                   setRecruitingRetentionModal={setRecruitingRetentionModal}
                   setESReadinessModal={setESReadinessModal}
+                  setESDrillDown={setESDrillDown}
+                  processedCadets={processedCadets}
+                  getCadetProtectionStatus={getCadetProtectionStatus}
+                  getTlcStatus={getTlcStatus}
+                  onSelectMember={openEsMember}
                 />
               )}
 
@@ -7622,6 +7649,26 @@
                 setSelectedMemberTaskDetails, selectedMemberTaskDetails, isMobile
               }} />}
 
+              {activeTab === 'insights' && (
+                <InsightsSection dataFiles={dataFiles} unitFilter={unitFilter} getDescendantOrgIds={getDescendantOrgIds} onSelectMember={openEsMember} />
+              )}
+
+              {activeTab === 'operations' && (
+                <OperationsSection dataFiles={dataFiles} unitFilter={unitFilter} getDescendantOrgIds={getDescendantOrgIds} onSelectMember={openEsMember} />
+              )}
+
+              {activeTab === 'scorecard' && (
+                <ScorecardSection
+                  dataFiles={dataFiles}
+                  configFiles={configFiles}
+                  dataService={dataService}
+                  unitFilter={unitFilter}
+                  getDescendantOrgIds={getDescendantOrgIds}
+                  getCadetProtectionStatus={getCadetProtectionStatus}
+                  getTlcStatus={getTlcStatus}
+                />
+              )}
+
               {activeTab === 'org' && <OrgChartSection {...{
                 orgChartData, expandedSections, setExpandedSections, showCommandChainOnly,
                 setShowCommandChainOnly, drillDownPosition, setDrillDownPosition,
@@ -7645,6 +7692,29 @@
             </main>
 
             {/* SHARED MODALS - rendered at app level */}
+            {/* These two must come before the profile modals: same z-index, so later in the DOM = on top.
+                Order: ES readiness > drill-down list > member profile. */}
+            {/* ES Readiness Modal */}
+            <ESReadinessModal
+              isOpen={esReadinessModal.isOpen}
+              onClose={() => setESReadinessModal({ isOpen: false, analysis: null })}
+              esAnalysis={esReadinessModal.analysis}
+              title={esReadinessModal.title}
+              dataFiles={dataFiles}
+              unitFilter={unitFilter}
+              setESDrillDown={setESDrillDown}
+            />
+
+            <ESDrillDownModal
+              isOpen={esDrillDown.isOpen}
+              onClose={() => setESDrillDown({ isOpen: false })}
+              title={esDrillDown.title}
+              subtitle={esDrillDown.subtitle}
+              members={esDrillDown.members}
+              highlight={esDrillDown.highlight}
+              onSelectMember={openEsMember}
+            />
+
             <SeniorProfileModal
               isOpen={!!selectedMemberProfile}
               onClose={() => setSelectedMemberProfile(null)}
@@ -7735,15 +7805,6 @@
               orgStatsService={orgStatsService}
               descendantOrgIds={getDescendantOrgIds(unitFilter)}
               dataFiles={dataFiles}
-            />
-
-            {/* ES Readiness Modal */}
-            <ESReadinessModal
-              isOpen={esReadinessModal.isOpen}
-              onClose={() => setESReadinessModal({ isOpen: false, analysis: null })}
-              esAnalysis={esReadinessModal.analysis}
-              dataFiles={dataFiles}
-              unitFilter={unitFilter}
             />
 
             {/* ES Modals - These need state at this level */}

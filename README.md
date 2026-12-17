@@ -1,11 +1,15 @@
 # CAP Readiness Hub
 
-![Version](https://img.shields.io/badge/version-1.11.0-blue)
+![Version](https://img.shields.io/badge/version-1.12.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 A Google Apps Script web application for Civil Air Patrol units to track member readiness, cadet progression, senior member qualifications, and emergency services status.
 
 Designed primarily for Wings and below, this tool provides dashboards and analytics based on CAPWATCH data exports.
+
+## Desktop App (macOS and Windows)
+
+A standalone version that syncs CAPWATCH itself, with no Google account needed. See [docs/desktop.md](docs/desktop.md).
 
 ## Features
 
@@ -303,7 +307,7 @@ This project uses [Semantic Versioning](https://semver.org/) (Major.Minor.Patch)
 - **Minor**: New features and enhancements (backward-compatible)
 - **Patch**: Bug fixes and small tweaks
 
-Current version: **1.11.0** (defined in `ConfigConstants.html`)
+Current version: **1.12.0** (defined in `ConfigConstants.html`)
 
 ### Release Process
 

@@ -1,0 +1,167 @@
+<script type="text/babel">
+/**
+ * UpcomingDueDatesSection - who has something coming due, and where people are in their training.
+ * Rows open the member's profile.
+ */
+const DUE_SEVERITY_STYLE = {
+  overdue: 'bg-rose-100 text-rose-700',
+  critical: 'bg-rose-50 text-rose-600',
+  warning: 'bg-amber-100 text-amber-700',
+  notice: 'bg-slate-100 text-slate-600'
+};
+
+const dueText = (item) => {
+  if (item.daysUntil === null) return 'Not completed';
+  if (item.daysUntil < 0) return `${Math.abs(item.daysUntil)} days overdue`;
+  if (item.daysUntil === 0) return 'Today';
+  return `in ${item.daysUntil} days`;
+};
+
+const PROGRESS_TONE = {
+  green: 'bg-emerald-50 border-emerald-200 text-emerald-800',
+  blue: 'bg-blue-50 border-blue-200 text-blue-800',
+  amber: 'bg-amber-50 border-amber-200 text-amber-800',
+  slate: 'bg-slate-50 border-slate-200 text-slate-700'
+};
+
+const UpcomingDueDatesSection = ({ items, groups, isExpanded, onToggle, onSelectMember }) => {
+  const [windowDays, setWindowDays] = useState(30);
+  const [category, setCategory] = useState('all');
+  const [selectedGroup, setSelectedGroup] = useState(null);
+
+  const inWindow = useMemo(
+    () => items.filter(i => i.daysUntil === null || i.daysUntil <= windowDays),
+    [items, windowDays]
+  );
+  const shown = category === 'all' ? inWindow : inWindow.filter(i => i.category === category);
+  const overdueCount = items.filter(i => i.severity === 'overdue').length;
+  const next30 = items.filter(i => i.daysUntil !== null && i.daysUntil >= 0 && i.daysUntil <= 30).length;
+  const readyCadets = (groups.find(g => g.id === 'cadet-ready') || { members: [] }).members.length;
+  const group = groups.find(g => g.id === selectedGroup);
+
+  const keyData = (
+    <div className="flex items-center gap-3 flex-wrap text-sm">
+      <span className={overdueCount ? 'text-rose-600 font-medium' : 'text-slate-600'}>{overdueCount} overdue</span>
+      <span className="text-slate-400">|</span>
+      <span className={next30 ? 'text-amber-600' : 'text-slate-600'}>{next30} due in 30 days</span>
+      {readyCadets > 0 && (<><span className="text-slate-400">|</span><span className="text-emerald-600">{readyCadets} cadet{readyCadets === 1 ? '' : 's'} ready for promotion</span></>)}
+    </div>
+  );
+
+  const categoryCounts = inWindow.reduce((acc, i) => { acc[i.category] = (acc[i.category] || 0) + 1; return acc; }, {});
+
+  return (
+    <DashboardSection
+      id="due-dates"
+      title="Training Progress & Upcoming Due Dates"
+      icon="Calendar"
+      isExpanded={isExpanded}
+      onToggle={() => onToggle('due-dates')}
+      accentColor={overdueCount ? 'rose' : next30 ? 'amber' : 'blue'}
+      keyData={keyData}
+    >
+      <div className="space-y-6 pt-4">
+        {/* Due dates */}
+        <div>
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+            <h4 className="text-sm font-semibold text-slate-700">Upcoming Due Dates</h4>
+            <div className="flex items-center gap-1">
+              {[30, 60, 90].map(days => (
+                <button
+                  key={days}
+                  onClick={() => setWindowDays(days)}
+                  className={`px-3 py-1 text-xs rounded-full border ${windowDays === days ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}
+                >
+                  {days} days
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1 mb-3">
+            {[['all', 'All', inWindow.length], ...Object.entries(DUE_CATEGORIES).map(([key, label]) => [key, label, categoryCounts[key] || 0])]
+              .filter(([key, , count]) => key === 'all' || count > 0)
+              .map(([key, label, count]) => (
+                <button
+                  key={key}
+                  onClick={() => setCategory(key)}
+                  className={`px-2 py-0.5 text-xs rounded-full border ${category === key ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}
+                >
+                  {label} ({count})
+                </button>
+              ))}
+          </div>
+          <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+            <div className="max-h-96 overflow-y-auto">
+              <table className="w-full">
+                <thead className="bg-slate-50 border-b border-slate-200 sticky top-0">
+                  <tr>
+                    <th className="px-3 py-2 text-left text-xs font-bold text-slate-600 uppercase">Member</th>
+                    <th className="px-3 py-2 text-left text-xs font-bold text-slate-600 uppercase">What</th>
+                    <th className="px-3 py-2 text-left text-xs font-bold text-slate-600 uppercase">Due</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {shown.map((item, idx) => (
+                    <tr key={`${item.capid}-${item.category}-${item.label}-${idx}`} className="cursor-pointer hover:bg-blue-50" onClick={() => onSelectMember(item.capid)}>
+                      <td className="px-3 py-2 text-sm">
+                        <div className="font-medium text-slate-800">{item.rank} {item.name}</div>
+                        {item.unit && <div className="text-xs text-slate-500">{item.unit}</div>}
+                      </td>
+                      <td className="px-3 py-2 text-sm text-slate-700">
+                        <span className="text-xs text-slate-500 mr-1">{DUE_CATEGORIES[item.category]}:</span>{item.label}
+                      </td>
+                      <td className="px-3 py-2 text-sm whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${DUE_SEVERITY_STYLE[item.severity]}`}>{dueText(item)}</span>
+                        {item.date && <span className="ml-2 text-xs text-slate-500">{item.date.toLocaleDateString('en-US')}</span>}
+                      </td>
+                    </tr>
+                  ))}
+                  {shown.length === 0 && (
+                    <tr><td colSpan={3} className="px-3 py-8 text-center text-slate-500">Nothing due in the next {windowDays} days.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        {/* Training progress */}
+        <div>
+          <h4 className="text-sm font-semibold text-slate-700 mb-3">Training Progress</h4>
+          {['Cadets', 'Seniors'].map(audience => (
+            <div key={audience} className="mb-3">
+              <div className="text-xs uppercase font-bold text-slate-500 mb-1">{audience}</div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                {groups.filter(g => g.audience === audience).map(g => (
+                  <button
+                    key={g.id}
+                    disabled={g.members.length === 0}
+                    onClick={() => setSelectedGroup(selectedGroup === g.id ? null : g.id)}
+                    className={`text-left border rounded-lg p-3 transition-shadow ${PROGRESS_TONE[g.tone]} ${g.members.length ? 'hover:shadow-md cursor-pointer' : 'opacity-60'} ${selectedGroup === g.id ? 'ring-2 ring-blue-400' : ''}`}
+                  >
+                    <div className="text-2xl font-bold">{g.members.length}</div>
+                    <div className="text-xs font-medium">{g.label}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          {group && (
+            <div className="bg-white rounded-lg border border-slate-200 overflow-hidden mt-2">
+              <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-sm font-medium text-slate-700">{group.audience}: {group.label} ({group.members.length})</div>
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                {[...group.members].sort((a, b) => a.name.localeCompare(b.name)).map((m, idx) => (
+                  <div key={`${m.capid}-${idx}`} className="px-3 py-2 flex items-center justify-between gap-3 cursor-pointer hover:bg-blue-50" onClick={() => onSelectMember(m.capid)}>
+                    <span className="text-sm font-medium text-slate-800">{m.rank} {m.name}</span>
+                    <span className="text-xs text-slate-500">{m.detail}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </DashboardSection>
+  );
+};
+</script>

@@ -1,6 +1,6 @@
 <script type="text/babel">
 // --- APP METADATA ---
-const APP_VERSION = '1.11.0';  // Semantic version: major.minor.patch
+const APP_VERSION = '1.12.0';  // Semantic version: major.minor.patch
 
 // APP_CONFIG: Receives values from backend via getAppConfig()
 // These are fallback defaults - actual values loaded from Script Properties
@@ -219,6 +219,11 @@ const ES_PREREQUISITE_SPECIAL_CASES = {
   }
 };
 
+// Prerequisites CAPWATCH lists separately (AchvStepAchv) but where any ONE satisfies the requirement
+const ES_ANY_OF_PREREQS = {
+  '64': ['67', '68']  // Planning Section Chief: AOBD OR GBD
+};
+
 // ES Age Requirements
 // Defines minimum age requirements for ES qualifications
 // Based on CAP regulations (CAPR 60-1, CAPR 60-3)
@@ -269,7 +274,7 @@ const ES_DASHBOARD_SPECIAL = {
 };
 
 // Qualifications that cannot have Skills Evaluators
-// Note: sUASMP excluded because it's a pilot/aircrew qual and SET tracking is outside this app's scope
+// Note: UASMP (257) can have Skills Evaluators (they are appointed in CAPWATCH), so it is not listed here.
 const ES_NO_SKILLS_EVALUATOR_IDS = new Set([
   '53',  // GES - General Emergency Services
   '124', // SET - Skills Evaluator Training itself
@@ -280,8 +285,7 @@ const ES_NO_SKILLS_EVALUATOR_IDS = new Set([
   '189', // WAO - Wing Alert Officer
   '190', // UAO - Unit Alert Officer
   '248', // SFRO - Senior Flight Release Officer
-  '250', // PODC - Point of Distribution Course
-  '257'  // UASMP - sUAS Mission Pilot (pilot qual, SET tracking outside app scope)
+  '250'  // PODC - Point of Distribution Course
 ]);
 
 // Non-expiring qualifications to exclude from profile (except GES which is special)
@@ -920,6 +924,9 @@ const LEVELS = [
   { id: 'L5', label: '5', name: 'Level 5', pathMatch: 'Level 5', baseLevel: 5, legacyKey: 'LV5' }
 ];
 const LEVEL_ORDER = LEVELS.map(l => l.id);
+
+// Units left out of every report and list in the app (unit numbers, e.g. the wing HQ squadron "RI-000").
+const EXCLUDED_UNIT_NUMBERS = ['000'];
 const LEVEL_DISPLAY_MAP = LEVELS.reduce((acc, lvl) => { acc[lvl.id] = lvl; return acc; }, {});
 const normalizeTaskName = (name = "") => (name || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const MODERATED_MODULES = {

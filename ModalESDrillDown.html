@@ -1,0 +1,70 @@
+<script type="text/babel">
+/**
+ * ModalESDrillDown.html
+ *
+ * "Who makes up this number?" pop-up for the Emergency Services cards.
+ * Rows open the member's profile. All modals share one z-index; this one is rendered after the ES readiness
+ * modal and before the profile modals in Index.html, so it stacks between them.
+ */
+
+// Members of a team, optionally limited to those holding a position whose code starts with one of `prefixes`.
+const esMembersFor = (team, prefixes) => {
+  const list = (team && team.qualifiedMembers) || [];
+  if (!prefixes || prefixes.length === 0) return list;
+  return list.filter(m => m.positions.some(p => prefixes.some(prefix => p.startsWith(prefix))));
+};
+
+const ESDrillDownModal = ({ isOpen, onClose, title, subtitle, members, highlight, onSelectMember }) => {
+  if (!isOpen) return null;
+
+  const rows = [...(members || [])].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const isHighlighted = (position) => !highlight || highlight.length === 0 || highlight.some(prefix => position.startsWith(prefix));
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title={title} zIndex={50} maxWidthClass="max-w-3xl">
+      {subtitle && <p className="text-sm text-slate-500 mb-3">{subtitle}</p>}
+      <div className="text-sm text-slate-600 mb-2">{rows.length} {rows.length === 1 ? 'member' : 'members'}</div>
+      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+        <table className="w-full">
+          <thead className="bg-slate-50 border-b border-slate-200">
+            <tr>
+              <th className="px-4 py-2 text-left text-xs font-bold text-slate-600 uppercase">Member</th>
+              <th className="px-4 py-2 text-left text-xs font-bold text-slate-600 uppercase">CAPID</th>
+              <th className="px-4 py-2 text-left text-xs font-bold text-slate-600 uppercase">Qualifications</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map(member => (
+              <tr
+                key={member.capid}
+                className={onSelectMember ? 'cursor-pointer hover:bg-blue-50' : ''}
+                onClick={() => onSelectMember && onSelectMember(member.capid)}
+              >
+                <td className="px-4 py-2 font-medium text-slate-800">{member.rank} {member.name}</td>
+                <td className="px-4 py-2 text-sm text-slate-600">{member.capid}</td>
+                <td className="px-4 py-2">
+                  <div className="flex flex-wrap gap-1">
+                    {member.positions.map(position => (
+                      <span
+                        key={position}
+                        className={`px-2 py-0.5 text-xs font-medium rounded-full ${
+                          isHighlighted(position) ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {position}
+                      </span>
+                    ))}
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr><td colSpan={3} className="px-4 py-8 text-center text-slate-500">No members hold these qualifications.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </Modal>
+  );
+};
+</script>

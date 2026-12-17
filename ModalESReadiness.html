@@ -13,8 +13,10 @@ const ESReadinessModal = ({
   isOpen,
   onClose,
   esAnalysis,
+  title,
   dataFiles,
-  unitFilter
+  unitFilter,
+  setESDrillDown
 }) => {
   const [activeTab, setActiveTab] = useState('overview');
 
@@ -30,7 +32,7 @@ const ESReadinessModal = ({
   ];
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Emergency Services Readiness" maxWidthClass="max-w-6xl">
+    <Modal isOpen={isOpen} onClose={onClose} title={title || "Emergency Services Readiness"} maxWidthClass="max-w-6xl">
       {/* Tab Navigation */}
       <div className="flex gap-1 mb-4 overflow-x-auto pb-1 border-b border-slate-200">
         {tabs.map(tab => (
@@ -52,7 +54,7 @@ const ESReadinessModal = ({
       {/* Tab Content */}
       <div className="min-h-[500px]">
         {activeTab === 'overview' && (
-          <ESModalOverviewTab esAnalysis={esAnalysis} />
+          <ESModalOverviewTab esAnalysis={esAnalysis} onTeamClick={setESDrillDown && ((team) => setESDrillDown({ isOpen: true, title: team.name, subtitle: title || 'Emergency Services Readiness', members: esMembersFor(team, null) }))} />
         )}
         {activeTab === 'roster' && (
           <ESModalRosterTab esAnalysis={esAnalysis} />
@@ -77,7 +79,7 @@ const ESReadinessModal = ({
 /**
  * Overview Tab - Summary dashboard
  */
-const ESModalOverviewTab = ({ esAnalysis }) => {
+const ESModalOverviewTab = ({ esAnalysis, onTeamClick }) => {
   const getColorClass = (rating) => {
     switch (rating) {
       case 'excellent': return 'text-emerald-700 bg-emerald-50 border-emerald-200';
@@ -163,7 +165,12 @@ const ESModalOverviewTab = ({ esAnalysis }) => {
             }
 
             return (
-              <div key={key} className={`p-4 rounded-lg border ${colorStyles[team.color] || colorStyles.red}`}>
+              <div
+                key={key}
+                className={`p-4 rounded-lg border ${colorStyles[team.color] || colorStyles.red} ${onTeamClick ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}`}
+                onClick={onTeamClick ? () => onTeamClick(team) : undefined}
+                title={onTeamClick ? 'Show who is qualified' : undefined}
+              >
                 <div className="flex items-center justify-between mb-2">
                   <Icon name={team.icon || 'Users'} className="w-5 h-5" />
                   {(team.canField || (team.isStaffing && team.qualifiedCount > 0)) && <Icon name="CheckCircle" className="w-5 h-5" />}
@@ -193,7 +200,7 @@ const ESModalOverviewTab = ({ esAnalysis }) => {
         </div>
         <div className="p-4 bg-indigo-50 rounded-lg border border-indigo-200">
           <div className="text-3xl font-bold text-indigo-700">{esAnalysis.evaluators.evaluatorCount || esAnalysis.evaluators.available?.length || 0}</div>
-          <div className="text-sm text-indigo-600">Potential Evaluators*</div>
+          <div className="text-sm text-indigo-600">Evaluators ({esAnalysis.evaluators.appointedCount || 0} appointed)*</div>
         </div>
       </div>
       <p className="text-xs text-slate-500 mt-2">
@@ -216,11 +223,12 @@ const ESModalRosterTab = ({ esAnalysis }) => {
     const lookup = new Map();
     (esAnalysis.evaluators?.available || []).forEach(evaluator => {
       // Get position codes for qualifications they can evaluate
-      const canEvaluatePositions = (evaluator.canEvaluate || []).map(qual => {
+      const levels = new Map();
+      (evaluator.canEvaluate || []).forEach(qual => {
         // Convert achvID to position code
-        return ES_ACHV_TO_POSITION[qual.achvID] || qual.name;
+        levels.set(ES_ACHV_TO_POSITION[qual.achvID] || qual.name, qual.level);
       });
-      lookup.set(evaluator.capid, new Set(canEvaluatePositions));
+      lookup.set(evaluator.capid, levels);
     });
     return lookup;
   }, [esAnalysis.evaluators]);
@@ -236,7 +244,7 @@ const ESModalRosterTab = ({ esAnalysis }) => {
             ...member,
             positions: [...member.positions],
             isEvaluator: evaluatorLookup.has(member.capid),
-            canEvaluate: evaluatorLookup.get(member.capid) || new Set()
+            canEvaluate: evaluatorLookup.get(member.capid) || new Map()
           });
         } else {
           const existing = memberMap.get(member.capid);
@@ -319,7 +327,7 @@ const ESModalRosterTab = ({ esAnalysis }) => {
       <div className="text-sm text-slate-500">
         Showing {filteredMembers.length} of {allMembers.length} ES-qualified members
         {esAnalysis.evaluators?.available?.length > 0 && (
-          <span className="ml-2">• {esAnalysis.evaluators.available.length} Potential Evaluator{esAnalysis.evaluators.available.length !== 1 ? 's' : ''}</span>
+          <span className="ml-2">• <SkillsEvaluatorStar level="appointed" /> {esAnalysis.evaluators.appointedCount || 0} appointed • <SkillsEvaluatorStar level="eligible" /> {esAnalysis.evaluators.available.length - (esAnalysis.evaluators.appointedCount || 0)} eligible only</span>
         )}
       </div>
 
@@ -340,7 +348,7 @@ const ESModalRosterTab = ({ esAnalysis }) => {
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-slate-800">{member.rank} {member.name}</span>
                     {member.isEvaluator && (
-                      <span className="px-1.5 py-0.5 bg-emerald-600 text-white text-[10px] font-bold rounded" title="Has SET qualification - potential evaluator (verify in eServices)">SET</span>
+                      <span className="px-1.5 py-0.5 bg-emerald-600 text-white text-[10px] font-bold rounded" title="Appointed or eligible Skills Evaluator for at least one qualification">SET</span>
                     )}
                   </div>
                 </td>
@@ -348,15 +356,16 @@ const ESModalRosterTab = ({ esAnalysis }) => {
                 <td className="px-4 py-3">
                   <div className="flex flex-wrap gap-1">
                     {member.positions.map(pos => {
-                      const canEvaluateThis = member.canEvaluate.has(pos);
+                      const level = member.canEvaluate.get(pos);
                       return (
                         <span
                           key={pos}
-                          className={`px-2 py-0.5 bg-emerald-100 text-emerald-700 text-xs font-medium rounded-full ${
-                            canEvaluateThis ? 'ring-2 ring-emerald-500 ring-offset-1' : ''
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-100 text-emerald-700 text-xs font-medium rounded-full ${
+                            level === 'appointed' ? 'ring-2 ring-amber-400 ring-offset-1' : level === 'eligible' ? 'ring-2 ring-slate-300 ring-offset-1' : ''
                           }`}
-                          title={canEvaluateThis ? `Potential evaluator for ${pos} (verify in eServices)` : pos}
+                          title={level ? `${pos}: ${SKILLS_EVALUATOR_LABEL[level]}` : pos}
                         >
+                          <SkillsEvaluatorStar level={level} />
                           {pos}
                         </span>
                       );

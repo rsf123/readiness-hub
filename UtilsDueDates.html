@@ -1,0 +1,160 @@
+<script type="text/babel">
+/**
+ * UtilsDueDates.html
+ *
+ * Pure helpers behind the Unit Overview "Training Progress & Due Dates" section.
+ * Everything is computed from already-processed members, so it can be tested without the UI.
+ */
+
+const DUE_WINDOW_DAYS = 90;
+
+const parseDueDate = (value) => {
+  if (!value || value === '01/01/1900' || value === '12/31/9998' || value === '12/31/9999') return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  const raw = String(value).trim();
+  const mdy = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  const parsed = mdy ? new Date(Number(mdy[3]), Number(mdy[1]) - 1, Number(mdy[2])) : new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const dueSeverity = (daysUntil) => {
+  if (daysUntil === null || daysUntil < 0) return 'overdue';
+  if (daysUntil <= 30) return 'critical';
+  if (daysUntil <= 60) return 'warning';
+  return 'notice';
+};
+
+const DUE_CATEGORIES = {
+  membership: 'Membership',
+  es: 'ES qualification',
+  'cadet-protection': 'Cadet Protection',
+  tlc: 'TLC',
+  promotion: 'Promotion',
+  birthday: 'Age milestone'
+};
+
+const dueDaysUntil = (date, today) => {
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.round((date - start) / 86400000);
+};
+
+/**
+ * Everything coming due within `windowDays` (or already overdue), one item per person per thing.
+ * Items with no date (a required course never taken) are returned as overdue.
+ */
+const buildDueDateItems = ({ seniors = [], cadets = [], esExpiring = [], getCadetProtectionStatus, getTlcStatus, today = new Date(), windowDays = DUE_WINDOW_DAYS }) => {
+  const items = [];
+  const people = [...seniors, ...cadets];
+  const byCapid = new Map(people.map(m => [String(m.CAPID), m]));
+
+  const personOf = (m) => ({
+    capid: String(m.CAPID),
+    name: `${m.NameLast}, ${m.NameFirst}`,
+    rank: m.Rank || m.currentRank || '',
+    memberType: String(m.Type || m.TYPE || '').toUpperCase(),
+    unit: m.memberUnitName || ''
+  });
+
+  const add = (m, category, label, date, extra = {}) => {
+    const daysUntil = date ? dueDaysUntil(date, today) : null;
+    if (daysUntil !== null && daysUntil > windowDays) return;
+    items.push({ ...personOf(m), category, label, date, daysUntil, severity: dueSeverity(daysUntil), ...extra });
+  };
+
+  people.forEach(m => {
+    // Membership expiration
+    const membershipEnds = parseDueDate(m.Expiration);
+    if (membershipEnds) add(m, 'membership', 'Membership expires', membershipEnds);
+
+    // Cadet Protection
+    const cp = getCadetProtectionStatus ? getCadetProtectionStatus(m) : null;
+    (cp?.requiredCourses || []).forEach(course => {
+      if (course.status === 'missing') add(m, 'cadet-protection', `${course.label}: never completed`, null);
+      else if (course.expirationDate) add(m, 'cadet-protection', `${course.label} expires`, course.expirationDate);
+    });
+
+    // TLC (seniors)
+    const tlc = getTlcStatus && String(m.Type || '').toUpperCase() !== 'CADET' ? getTlcStatus(m) : null;
+    if (tlc?.expirationDate) add(m, 'tlc', `${tlc.course} expires`, tlc.expirationDate);
+
+    // Cadets: time-in-grade, 18th and 21st birthdays
+    if (String(m.Type || '').toUpperCase() === 'CADET') {
+      if (m.promotionStatus?.status === 'TIME_PENDING' && m.nextAchievement) {
+        const eligible = parseDueDate(m.timeInGrade?.eligibleDate);
+        if (eligible) add(m, 'promotion', `Time in grade met for achievement ${m.nextAchievement}`, eligible);
+      }
+      const dob = parseDueDate(m.DOB);
+      if (dob) {
+        const at = (age) => new Date(dob.getFullYear() + age, dob.getMonth(), dob.getDate());
+        const days18 = dueDaysUntil(at(18), today);
+        const days21 = dueDaysUntil(at(21), today);
+        if (days18 >= 0) add(m, 'birthday', 'Turns 18: annual Cadet Protection begins', at(18));
+        if (days21 >= 0) add(m, 'birthday', 'Turns 21: ages out of the Cadet Program', at(21));
+      }
+    }
+  });
+
+  // ES qualification expirations come from the unit ES analysis
+  esExpiring.forEach(e => {
+    const m = byCapid.get(String(e.capid));
+    const date = parseDueDate(e.expiration);
+    if (!date) return;
+    const base = m ? personOf(m) : { capid: String(e.capid), name: e.name, rank: e.rank || '', memberType: '', unit: '' };
+    const daysUntil = dueDaysUntil(date, today);
+    if (daysUntil > windowDays) return;
+    items.push({ ...base, category: 'es', label: `${e.qualification} expires`, date, daysUntil, severity: dueSeverity(daysUntil) });
+  });
+
+  return items.sort((a, b) => {
+    const da = a.daysUntil === null ? -Infinity : a.daysUntil;
+    const db = b.daysUntil === null ? -Infinity : b.daysUntil;
+    return da - db || a.name.localeCompare(b.name);
+  });
+};
+
+/**
+ * Where people are in their training: cadet promotions and senior levels. Each group lists the people in it.
+ */
+const buildProgressGroups = ({ seniors = [], cadets = [] }) => {
+  const person = (m, detail) => ({
+    capid: String(m.CAPID),
+    name: `${m.NameLast}, ${m.NameFirst}`,
+    rank: m.Rank || m.currentRank || '',
+    memberType: String(m.Type || '').toUpperCase(),
+    detail
+  });
+  const cadetsWith = (status) => cadets
+    .filter(c => c.promotionStatus?.status === status && c.nextAchievement)
+    .map(c => person(c, `Next: achievement ${c.nextAchievement}${c.promotionStatus.status === 'TIME_PENDING' ? ` (${c.promotionStatus.message})` : ''}`));
+
+  const levelRows = (wanted) => {
+    const rows = [];
+    seniors.forEach(m => {
+      LEVELS.forEach(level => {
+        const p = m.levelsProgress && m.levelsProgress[level.id];
+        if (p && wanted.includes(p.status)) {
+          rows.push({ m, level, p });
+        }
+      });
+    });
+    return rows;
+  };
+  const levelGroup = (statuses, detail) => {
+    const seen = new Set();
+    return levelRows(statuses).filter(({ m, level }) => {
+      const key = `${m.CAPID}:${level.id}`;
+      return !seen.has(key) && seen.add(key);
+    }).map(({ m, level, p }) => person(m, detail(level, p)));
+  };
+
+  return [
+    { id: 'cadet-ready', audience: 'Cadets', label: 'Ready for promotion', tone: 'green', members: cadetsWith('READY') },
+    { id: 'cadet-nearly', audience: 'Cadets', label: 'Nearly ready', tone: 'blue', members: cadetsWith('NEARLY_READY') },
+    { id: 'cadet-time', audience: 'Cadets', label: 'Waiting on time in grade', tone: 'amber', members: cadetsWith('TIME_PENDING') },
+    { id: 'cadet-progress', audience: 'Cadets', label: 'In progress', tone: 'slate', members: cadetsWith('IN_PROGRESS') },
+    { id: 'senior-ready', audience: 'Seniors', label: 'Level ready to submit', tone: 'green', members: levelGroup(['ready'], (l) => `${l.name}: requirements complete`) },
+    { id: 'senior-pending', audience: 'Seniors', label: 'Level awaiting approval', tone: 'amber', members: levelGroup(['pending'], (l, p) => `${l.name}: ${p.approvalStatus === 'disapproved' ? 'disapproved' : 'submitted'}`) },
+    { id: 'senior-progress', audience: 'Seniors', label: 'Working on a level', tone: 'blue', members: levelGroup(['in-progress'], (l, p) => `${l.name}: ${Math.round(p.percent || 0)}%`) }
+  ];
+};
+</script>

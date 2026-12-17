@@ -38,6 +38,11 @@ const PrereqTreeView = ({ node, memberQuals, member, dataService, depth, showSel
       }
       displayName = 'Achievement 1 (Curry)';
     }
+  } else if (node.anyOf) {
+    const records = dataService ? dataService.rawData().esMbrAchievements || [] : null;
+    hasPrereq = records
+      ? records.some(a => a.CAPID === member?.CAPID && node.anyOf.includes(a.AchvID) && String(a.Status || '').toUpperCase() === 'ACTIVE')
+      : memberQuals?.some(q => node.anyOf.includes(q.achvID) && q.status === 'Active');
   } else {
     // Regular ES qualification check - use raw data from dataService if available
     // This ensures IS courses and other filtered achievements are still checked
@@ -216,14 +221,16 @@ const ESQualificationDetailModal = ({ isOpen, onClose, qualification, member, da
           </div>
         </div>
 
-        {qualification.isSkillsEvaluator && (
+        {qualification.skillsEvaluator && (
           <div className="mt-3 pt-3 border-t border-slate-200">
-            <div className="flex items-center gap-2 text-amber-700">
-              <Icon name="Star" className="w-4 h-4 fill-current" />
-              <span className="text-sm font-semibold">Skills Evaluator Qualified</span>
+            <div className={`flex items-center gap-2 ${qualification.skillsEvaluator === 'appointed' ? 'text-amber-700' : 'text-slate-600'}`}>
+              <SkillsEvaluatorStar level={qualification.skillsEvaluator} className="w-4 h-4" />
+              <span className="text-sm font-semibold">{SKILLS_EVALUATOR_LABEL[qualification.skillsEvaluator]}</span>
             </div>
             <div className="text-xs text-slate-600 mt-1">
-              Held for 1+ year with active SET achievement
+              {qualification.skillsEvaluator === 'appointed'
+                ? 'Has an active Skills Evaluator appointment for this qualification.'
+                : 'Holds this qualification (first earned 1+ year ago, counting any higher qualification that requires it) with an active SET, but has no appointment for it.'}
               {qualification.achvID === '217' && (
                 <span className="block mt-1 text-blue-700 font-medium">
                   + Communications staff position required for ICUT

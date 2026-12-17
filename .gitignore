@@ -1,0 +1,29 @@
+# Dependencies and build output
+node_modules/
+dist/
+release/
+coverage/
+
+# CAPWATCH exports are member PII and must never be committed to this public repo.
+# The repo tracks no .txt or .csv files, so block them all.
+*.zip
+*.txt
+*.csv
+capwatch.json
+
+# Credentials and signing material
+credentials.bin
+.env
+.env.*
+*.p12
+*.p8
+*.pem
+*.key
+.clasprc.json
+.clasp.json
+
+# Local editor and OS files
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+*.log
