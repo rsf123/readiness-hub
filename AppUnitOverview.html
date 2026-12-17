@@ -1964,17 +1964,8 @@ function UnitOverviewSection({
   const esSubordinateMetrics = useMemo(() => {
     if (viewMode !== 'aggregate' || !esUnitAnalysisService || !descendantOrgIds) return [];
 
-    const operationalUnits = descendantOrgIds.filter(orgId => {
-      const org = (dataFiles.organization || []).find(o =>
-        String(o.ORGID || '').trim() === String(orgId || '').trim()
-      );
-      const type = String(org?.Type || '').toUpperCase();
-      const isHQ = type.includes('GROUP') || type.includes('WING') ||
-                   type.includes('REGION') || type.includes('NATIONAL');
-      return !isHQ;
-    });
-
-    return esUnitAnalysisService.getMetricsForMultipleUnits(operationalUnits);
+    // Every unit in scope, headquarters included: wing and group staff hold ES qualifications too.
+    return esUnitAnalysisService.getMetricsForMultipleUnits(descendantOrgIds);
   }, [viewMode, esUnitAnalysisService, descendantOrgIds, dataFiles.organization]);
 
   // Sort ES metrics for table

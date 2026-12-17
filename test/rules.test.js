@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const Babel = require('@babel/standalone');
 
 const context = vm.createContext({ console, window: {} });
-for (const file of ['ConfigConstants', 'UtilsCadetHelpers', 'ServicesESDataService']) {
+for (const file of ['ConfigConstants', 'UtilsCadetHelpers', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
   const code = [...readFileSync(`${file}.html`, 'utf8').matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
   vm.runInContext(Babel.transform(code, { presets: ['env'] }).code, context);
 }
@@ -58,4 +58,17 @@ test('PSC still needs one of AOBD/GBD, the other prerequisites and cross-trainin
 test('the installer version matches the version the app displays', () => {
   const shown = readFileSync('ConfigConstants.html', 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
   assert.equal(require('../package.json').version, shown);
+});
+
+test('Field Operations counts each GTM once, however many levels they hold', () => {
+  const config = { esAchievements: [] };
+  const held = { 1: ['69', '70', '126', '127'], 2: ['70', '126'], 3: ['70'], 4: ['71'] };
+  const data = {
+    members: Object.keys(held).map((CAPID) => ({ CAPID, ORGID: '9', MbrStatus: 'ACTIVE', Type: 'SENIOR', NameFirst: 'A', NameLast: CAPID })),
+    esMbrAchievements: Object.entries(held).flatMap(([CAPID, ids]) => ids.map((AchvID) => ({ CAPID, AchvID, Status: 'ACTIVE' }))),
+  };
+  const fieldOps = context.createESUnitAnalysisService(config, data, context.createESDataService(config, data)).analyzeUnit('9').teams.fieldOps;
+  assert.equal(fieldOps.positionCounts.GTM, 3);
+  assert.equal(fieldOps.positionCounts.GTM3, 3);
+  assert.equal(fieldOps.positionCounts.GTM1, 1);
 });

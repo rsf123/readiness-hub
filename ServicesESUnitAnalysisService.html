@@ -142,8 +142,9 @@ function createESUnitAnalysisService(rawConfig, rawData, esDataService) {
       }
     });
 
-    // Total GTM count for team calculation (any GTM level counts)
-    const gtmTotal = gtm1Count + gtm2Count + gtm3Count;
+    // People with ANY GTM level. A member usually holds GTM1, GTM2 and GTM3 as separate records,
+    // so summing the levels would count the same person up to three times.
+    const gtmTotal = qualifiedMembers.filter(m => m.positions.some(p => p.startsWith('GTM'))).length;
 
     // Calculate ground teams fieldable
     // Per CAPR 60-3: Each team needs 1 GTL and 3 GTMs for a 4-person minimum team
@@ -184,7 +185,7 @@ function createESUnitAnalysisService(rawConfig, rawData, esDataService) {
       canFieldUDF,
       groundTeamsFieldable,
       udfTeamsFieldable,
-      positionCounts: { GTL: gtlCount, GTM1: gtm1Count, GTM2: gtm2Count, GTM3: gtm3Count, UDF: udfCount, GBD: gbdCount },
+      positionCounts: { GTL: gtlCount, GTM: gtmTotal, GTM1: gtm1Count, GTM2: gtm2Count, GTM3: gtm3Count, UDF: udfCount, GBD: gbdCount },
       gaps,
       qualifiedMembers,
       color
