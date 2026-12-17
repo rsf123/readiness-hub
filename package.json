@@ -1,7 +1,7 @@
 {
   "name": "readiness-hub",
   "productName": "CAP Readiness Hub",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "private": true,
   "description": "CAP Readiness Hub desktop app: unit readiness dashboards fed by CAPWATCH.",
   "author": "Reuben Fischman",
