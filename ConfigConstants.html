@@ -925,6 +925,9 @@ const LEVELS = [
   { id: 'L5', label: '5', name: 'Level 5', pathMatch: 'Level 5', baseLevel: 5, legacyKey: 'LV5' }
 ];
 const LEVEL_ORDER = LEVELS.map(l => l.id);
+
+// Units left out of every report and list in the app (unit numbers, e.g. the wing HQ squadron "RI-000").
+const EXCLUDED_UNIT_NUMBERS = ['000'];
 const LEVEL_DISPLAY_MAP = LEVELS.reduce((acc, lvl) => { acc[lvl.id] = lvl; return acc; }, {});
 const normalizeTaskName = (name = "") => (name || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const MODERATED_MODULES = {

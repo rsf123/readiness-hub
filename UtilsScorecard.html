@@ -12,36 +12,39 @@
 
 const SC_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// Scorecard row -> CAPWATCH achievement ids. IC counts any level; pilots use the airplane qualification.
-const SC_ES_ROWS = [
-  { label: 'IC (any level)', ids: ['61', '125', '128'] },
-  { label: 'Mission Pilots', ids: ['57'] },
-  { label: 'Observers', ids: ['81'] },
-  { label: 'Mission Scanners', ids: ['55'] },
-  { label: 'Airborne Photographers', ids: ['193'] },
-  { label: 'Ground Team Leaders', ids: ['69'] },
-  { label: 'Mission Chaplains', ids: ['79'] },
-  { label: 'Instructor Pilots', ids: ['59'] },
-  { label: 'VFR Pilots', ids: ['44'] },
-  { label: 'Check Pilots', ids: ['60'] },
-  { label: 'Mission Check Pilots', ids: ['90'] },
-  { label: 'AOBD', ids: ['67'] },
-  { label: 'CUL', ids: ['75'] },
-  { label: 'FASC', ids: ['66'] },
-  { label: 'FLM', ids: ['74'] },
-  { label: 'FLS', ids: ['73'] },
-  { label: 'GBD', ids: ['68'] },
-  { label: 'GTM3', ids: ['70'] },
-  { label: 'LSC', ids: ['65'] },
-  { label: 'MRO', ids: ['76'] },
-  { label: 'MSA', ids: ['80'] },
-  { label: 'MSO', ids: ['77'] },
-  { label: 'OSC', ids: ['63'] },
-  { label: 'PIO', ids: ['72'] },
-  { label: 'PSC', ids: ['64'] },
-  { label: 'TMP', ids: ['56'] },
-  { label: 'UDF', ids: ['71'] }
-];
+// Every qualification the ES dashboards count, grouped by team (from ES_TEAM_REQUIREMENTS). A qualification shared by
+// two teams (GBD, AOBD) is listed once, under the first team that uses it.
+const scEsGroups = (esAchievements = []) => {
+  const nameOf = (id, fallback) => {
+    const def = esAchievements.find(a => String(a.AchvID) === String(id));
+    return def && def.Achv ? String(def.Achv).trim() : fallback;
+  };
+  const seen = new Set();
+  const row = (id, code, fallbackName) => {
+    if (seen.has(String(id))) return null;
+    seen.add(String(id));
+    const full = nameOf(id, fallbackName || code);
+    return { label: full.startsWith(code) ? full : `${code} - ${full}`, ids: [String(id)] };
+  };
+  const fromIds = (map) => Object.entries(map).map(([code, id]) => row(id, code)).filter(Boolean);
+  const fromPositions = (list) => list.map(p => row(p.achvID, p.code, p.name)).filter(Boolean);
+  const T = ES_TEAM_REQUIREMENTS;
+  // Built in this order so a shared qualification lands under the earlier team.
+  const field = fromIds(T.fieldOps.achvIDs), aircrew = fromIds(T.aircrew.achvIDs), suas = fromIds(T.suas.achvIDs);
+  const base = fromPositions(T.missionBase.positions), command = fromPositions(T.command.positions);
+  return [
+    { id: 'es-field', title: 'ES Qualifications: Field Operations', rows: field },
+    { id: 'es-aircrew', title: 'ES Qualifications: Aircrew', rows: aircrew },
+    { id: 'es-suas', title: 'ES Qualifications: sUAS', rows: suas },
+    { id: 'es-base', title: 'ES Qualifications: Mission Base', rows: base },
+    { id: 'es-command', title: 'ES Qualifications: Command Staff', rows: [{ label: 'IC - any level', ids: T.command.icAchvIDs.map(String) }, ...command] },
+    // Pilot and chaplain quals the wing scorecard has always carried that are not part of a team count
+    { id: 'es-other', title: 'Other Operations Qualifications', rows: [
+      { label: 'Instructor Pilot - Airplane', ids: ['59'] }, { label: 'VFR Pilot', ids: ['44'] }, { label: 'Check Pilot - Airplane', ids: ['60'] },
+      { label: 'Mission Check Pilot', ids: ['90'] }, { label: 'MC - Mission Chaplain', ids: ['79'] }
+    ] }
+  ];
+};
 
 const scMemberKind = (m) => {
   const type = String(m.Type || m.TYPE || '').toUpperCase();
@@ -72,7 +75,7 @@ const scUnitNumber = (label) => Number((String(label).match(/(\d+)$/) || [0, 0])
  * @param snapshots values saved in earlier months: { 'YYYY-MM': { 'section|row': number } }
  * @returns { sections, snapshotsToSave }
  */
-const buildScorecard = ({ data, orgIds, year, today = new Date(), unitLabel, live = {}, snapshots = {} }) => {
+const buildScorecard = ({ data, config = {}, orgIds, year, today = new Date(), unitLabel, live = {}, snapshots = {} }) => {
   const scope = new Set(orgIds.map(id => String(id).trim()));
   const members = (data.members || []).filter(m => scope.has(String(m.ORGID || '').trim()));
   const byCapid = new Map(members.map(m => [String(m.CAPID), m]));
@@ -150,6 +153,32 @@ const buildScorecard = ({ data, orgIds, year, today = new Date(), unitLabel, liv
     rows: [...masterRows, { label: 'Total', total: true, cells: sumCells(masterRows) }]
   };
 
+  // ---- Cadet E&T: first achievement (Curry) within 8 weeks of joining ------------------------------------------
+  // Of the cadets on the rolls whose 8 weeks are up, the share who earned achievement 1 by then.
+  const firstAchv = new Map();
+  (data.cadetAchvAprs || []).forEach(a => {
+    if (String(a.CadetAchvID).trim() !== '1' || String(a.Status || '').trim().toUpperCase() !== 'APR') return;
+    const date = parseDueDate(a.DateMod);
+    const capid = String(a.CAPID);
+    if (date && (!firstAchv.has(capid) || date < firstAchv.get(capid))) firstAchv.set(capid, date);
+  });
+  const curryCell = (orgId, eom) => {
+    const cohort = members.filter(x => scMemberKind(x) === 'cadet' && (orgId === null || String(x.ORGID).trim() === orgId) && scActiveAt(x, eom, today))
+      .filter(x => { const joined = parseDueDate(x.Joined); return joined && new Date(joined.getTime() + 56 * 86400000) <= (eom > today ? today : eom); });
+    if (!cohort.length) return null;
+    const onTime = cohort.filter(x => {
+      const done = firstAchv.get(String(x.CAPID));
+      return done && done <= new Date(parseDueDate(x.Joined).getTime() + 56 * 86400000);
+    }).length;
+    return scRound1(onTime / cohort.length * 100);
+  };
+  const curryRows = unitIds.filter(orgId => members.some(x => String(x.ORGID).trim() === orgId && scMemberKind(x) === 'cadet'))
+    .map(orgId => ({ label: label(orgId), cells: monthly((m, eom) => curryCell(orgId, eom)) }));
+  const currySection = {
+    id: 'cadet-curry', title: 'Cadet E&T: First achievement within 8 weeks of joining (% of cadets)', columns: SC_MONTHS, fmt: 'pct', goal: '100%',
+    rows: [...curryRows, { label: 'Total', total: true, cells: monthly((m, eom) => curryCell(null, eom)) }]
+  };
+
   // ---- Safety education: share of members with a briefing completed that month --------------------------------
   const briefingMonths = new Map();
   (data.safetyMonthly || []).forEach(b => {
@@ -189,13 +218,13 @@ const buildScorecard = ({ data, orgIds, year, today = new Date(), unitLabel, liv
     const earned = parseDueDate(q.Completed) || parseDueDate(q.OriginallyAccomplished);
     return earned && earned <= eom && (!expires || expires >= eom);
   });
-  const esSection = {
-    id: 'es-quals', title: 'Operations: ES Qualifications (members holding each)', columns: SC_MONTHS, fmt: 'int',
-    rows: SC_ES_ROWS.map(row => ({
+  const esSections = scEsGroups(config.esAchievements || []).map(group => ({
+    id: group.id, title: `Operations: ${group.title}`, columns: SC_MONTHS, fmt: 'int',
+    rows: group.rows.map(row => ({
       label: row.label,
       cells: monthly((m, eom) => members.filter(x => scMemberKind(x) && scActiveAt(x, eom, today) && holdsAt(String(x.CAPID), row.ids, eom)).length)
     }))
-  };
+  }));
 
   // ---- Current-only metrics: shown live for this month, from saved values for past months ----------------------
   const savedRow = (sectionId, rowLabel, liveValue) => monthRange.map(m => {
@@ -225,7 +254,7 @@ const buildScorecard = ({ data, orgIds, year, today = new Date(), unitLabel, liv
   if (live.tlcQualified) {
     sections.push(liveSection('tlc', 'Seniors with TLC (current or due soon)', 'int', x => scMemberKind(x) === 'senior' && live.tlcQualified(x), '3+'));
   }
-  sections.push(safetySection, esSection);
+  sections.push(currySection, safetySection, ...esSections);
 
   // ---- Education & Training levels: start of the fiscal year vs now ------------------------------------------
   if (live.seniors) {

@@ -237,6 +237,7 @@ function createDataService() {
       // VOLU Instructor Data
       voluInstructors: parseCSV(payload?.data?.voluInstructors) || []
     };
+    dropExcludedUnits(_rawData);
     buildUnitChildren();
     findLevelPathIds();
     // Initialize ES service with config and data

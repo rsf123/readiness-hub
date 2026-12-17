@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const Babel = require('@babel/standalone');
 
 const context = vm.createContext({ console, window: {} });
-for (const file of ['ConfigConstants', 'UtilsCadetHelpers', 'UtilsDueDates', 'UtilsInsights', 'UtilsOperations', 'UtilsScorecard', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
+for (const file of ['ConfigConstants', 'UtilsDataParsing', 'UtilsCadetHelpers', 'UtilsDueDates', 'UtilsInsights', 'UtilsOperations', 'UtilsScorecard', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
   const code = [...readFileSync(`${file}.html`, 'utf8').matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
   vm.runInContext(Babel.transform(code, { presets: ['env'] }).code, context);
 }
@@ -157,8 +157,8 @@ test('scorecard ES counts use the qualification dates, not just current status',
     { CAPID: '1', AchvID: '67', Status: 'EXPIRED', Completed: '01/01/2024', Expiration: '03/15/2026' }
   ] };
   const card = sc(data);
-  assert.deepEqual(row(card, 'es-quals', 'GBD').slice(0, 5), [0, 0, 0, 1, 1]);
-  assert.deepEqual(row(card, 'es-quals', 'AOBD').slice(0, 5), [1, 1, 0, 0, 0]);
+  assert.deepEqual(row(card, 'es-field', 'GBD').slice(0, 5), [0, 0, 0, 1, 1]);
+  assert.deepEqual(row(card, 'es-aircrew', 'AOBD').slice(0, 5), [1, 1, 0, 0, 0]);
 });
 
 test('scorecard safety participation is members with a briefing that month', () => {
@@ -266,4 +266,38 @@ test('safety and currency: monthly briefing participation and 90-day takeoff/lan
   assert.equal(r.units[0].monthPct, 50);
   assert.equal(r.currency.length, 1);
   assert.equal(r.currency[0].dayCurrent, true);
+});
+
+test('scorecard lists every ES qualification the dashboards count, once, with names from the config', () => {
+  const config = { esAchievements: [{ AchvID: '57', Achv: 'MP - SAR/DR Mission Pilot' }, { AchvID: '55', Achv: 'MS - Mission Scanner' }] };
+  const card = sc({ members: [member('1', 'SENIOR')] }, { config });
+  const labels = Array.from(card.sections.filter((x) => x.id.startsWith('es-') && x.id !== 'es-other').flatMap((x) => x.rows.map((r) => r.label)));
+  assert.ok(labels.includes('MP - SAR/DR Mission Pilot') && labels.includes('MS - Mission Scanner'));
+  assert.ok(['GTL', 'GTM1', 'GTM2', 'GTM3', 'UDF', 'TMP', 'UASMP', 'UAST', 'LO', 'IC3', 'IC2', 'IC1', 'PSC'].every((c) => labels.some((l) => l.startsWith(c))), 'every counted position has a row');
+  assert.equal(new Set(labels).size, labels.length, 'no position is listed twice');
+  assert.equal(labels.filter((l) => l.startsWith('GBD')).length, 1);
+});
+
+test('scorecard: first achievement within 8 weeks counts only cadets whose 8 weeks are up', () => {
+  const data = { members: [
+    member('1', 'CADET', { Joined: '01/05/2026' }), member('2', 'CADET', { Joined: '01/05/2026' }), member('3', 'CADET', { Joined: '05/20/2026' })
+  ], cadetAchvAprs: [
+    { CAPID: '1', CadetAchvID: '1', Status: 'APR', DateMod: '02/20/2026' },
+    { CAPID: '2', CadetAchvID: '1', Status: 'APR', DateMod: '04/01/2026' },
+    { CAPID: '3', CadetAchvID: '1', Status: 'APR', DateMod: '05/25/2026' }
+  ] };
+  const cells = row(sc(data), 'cadet-curry', 'RI-001');
+  assert.deepEqual([cells[0], cells[1], cells[2], cells[5]], [null, null, 50, 50]); // cadet 3's 8 weeks are not up yet in June
+});
+
+test('units numbered 000 are removed from every table, and their children are re-parented', () => {
+  const raw = {
+    organization: [{ ORGID: '1', Unit: '001', NextLevel: '9' }, { ORGID: '2', Unit: '000', NextLevel: '1' }, { ORGID: '3', Unit: '034', NextLevel: '2' }],
+    members: [{ CAPID: 'a', ORGID: '1' }, { CAPID: 'b', ORGID: '2' }], duty: [{ CAPID: 'a', ORGID: '2' }, { CAPID: 'a', ORGID: '1' }], orgStats: [{ ORGID: '2' }]
+  };
+  context.dropExcludedUnits(raw);
+  assert.deepEqual(Array.from(raw.members.map((m) => m.CAPID)), ['a']);
+  assert.equal(raw.duty.length, 1);
+  assert.equal(raw.orgStats.length, 0);
+  assert.deepEqual(Array.from(raw.organization.map((o) => `${o.ORGID}>${o.NextLevel}`)), ['1>9', '3>1']);
 });
