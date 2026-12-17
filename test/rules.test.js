@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const Babel = require('@babel/standalone');
 
 const context = vm.createContext({ console, window: {} });
-for (const file of ['ConfigConstants', 'UtilsCadetHelpers', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
+for (const file of ['ConfigConstants', 'UtilsCadetHelpers', 'UtilsDueDates', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
   const code = [...readFileSync(`${file}.html`, 'utf8').matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
   vm.runInContext(Babel.transform(code, { presets: ['env'] }).code, context);
 }
@@ -71,4 +71,47 @@ test('Field Operations counts each GTM once, however many levels they hold', () 
   assert.equal(fieldOps.positionCounts.GTM, 3);
   assert.equal(fieldOps.positionCounts.GTM3, 3);
   assert.equal(fieldOps.positionCounts.GTM1, 1);
+});
+
+// Upcoming due dates and training progress
+const today = new Date(2026, 5, 1);
+const person = (CAPID, extra = {}) => ({ CAPID, NameFirst: 'A', NameLast: `N${CAPID}`, Type: 'SENIOR', Rank: 'Maj', ...extra });
+const dueItems = (args) => context.buildDueDateItems({ today, ...args });
+
+test('due dates: membership, ES, Cadet Protection and TLC are listed soonest first, beyond 90 days dropped', () => {
+  const seniors = [person('1', { Expiration: '06/20/2026' }), person('2', { Expiration: '12/01/2026' }), person('3', { Expiration: '05/20/2026' })];
+  const items = dueItems({
+    seniors,
+    esExpiring: [{ capid: '1', name: 'A N1', qualification: 'GTM3', expiration: '06/10/2026' }],
+    getCadetProtectionStatus: (m) => m.CAPID === '2' ? { requiredCourses: [{ status: 'missing', label: 'Basic' }] } : { requiredCourses: [{ status: 'due-soon', label: 'Basic', expirationDate: new Date(2026, 5, 30) }] },
+    getTlcStatus: (m) => m.CAPID === '1' ? { course: 'TLC Basic', expirationDate: new Date(2026, 6, 15) } : null
+  });
+  const summary = Array.from(items, (i) => `${i.capid}:${i.category}:${i.severity}`);
+  assert.deepEqual(summary, [
+    '2:cadet-protection:overdue',
+    '3:membership:overdue',
+    '1:es:critical',
+    '1:membership:critical',
+    '1:cadet-protection:critical',
+    '3:cadet-protection:critical',
+    '1:tlc:warning'
+  ]);
+  assert.ok(!items.some((i) => i.capid === '2' && i.category === 'membership'), 'Dec expiration is outside the window');
+  assert.equal(items.find((i) => i.capid === '3' && i.category === 'membership').daysUntil, -12);
+});
+
+test('due dates: cadets get time-in-grade and birthday milestones', () => {
+  const cadet = person('9', { Type: 'CADET', DOB: '07/01/2008', Expiration: '12/31/9999', nextAchievement: 5, promotionStatus: { status: 'TIME_PENDING' }, timeInGrade: { eligibleDate: 'Jun 20, 2026' } });
+  const items = dueItems({ cadets: [cadet] });
+  assert.deepEqual(Array.from(items, (i) => i.label), ['Time in grade met for achievement 5', 'Turns 18: annual Cadet Protection begins']);
+});
+
+test('progress groups sort cadets by readiness and seniors by level state', () => {
+  const cadets = [
+    person('1', { Type: 'CADET', nextAchievement: 3, promotionStatus: { status: 'READY' } }),
+    person('2', { Type: 'CADET', nextAchievement: 4, promotionStatus: { status: 'TIME_PENDING', message: '5 days until eligible' } })
+  ];
+  const seniors = [person('3', { levelsProgress: { L1: { status: 'completed' }, L2P1: { status: 'ready' }, L3: { status: 'in-progress', percent: 40 } } })];
+  const groups = Object.fromEntries(context.buildProgressGroups({ seniors, cadets }).map((g) => [g.id, g.members.length]));
+  assert.deepEqual([groups['cadet-ready'], groups['cadet-time'], groups['senior-ready'], groups['senior-progress']], [1, 1, 1, 1]);
 });

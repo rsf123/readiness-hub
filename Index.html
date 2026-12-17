@@ -48,6 +48,7 @@
     <?!= include('UtilsDataParsing') ?>
     <?!= include('UtilsDateHelpers') ?>
     <?!= include('UtilsCadetHelpers') ?>
+    <?!= include('UtilsDueDates') ?>
 
     <!-- SERVICES (depend on utils & config) -->
     <?!= include('ServicesESDataService') ?>
@@ -82,6 +83,7 @@
 
     <!-- APP SECTIONS (depend on everything) -->
     <?!= include('AppHome') ?>
+    <?!= include('AppUpcomingDueDates') ?>
     <?!= include('AppUnitOverview') ?>
     <?!= include('AppSeniorDashboard') ?>
     <?!= include('AppCadetDashboard') ?>
@@ -7593,6 +7595,10 @@
                   setRecruitingRetentionModal={setRecruitingRetentionModal}
                   setESReadinessModal={setESReadinessModal}
                   setESDrillDown={setESDrillDown}
+                  processedCadets={processedCadets}
+                  getCadetProtectionStatus={getCadetProtectionStatus}
+                  getTlcStatus={getTlcStatus}
+                  onSelectMember={openEsMember}
                 />
               )}
 

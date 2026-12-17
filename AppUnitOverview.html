@@ -1825,7 +1825,11 @@ function UnitOverviewSection({
   // Modal handlers
   setRecruitingRetentionModal,
   setESReadinessModal,
-  setESDrillDown
+  setESDrillDown,
+  processedCadets,
+  getCadetProtectionStatus,
+  getTlcStatus,
+  onSelectMember
 }) {
   const [expandedSection, setExpandedSection] = useState(null);
   const [timeRange, setTimeRange] = useState(12); // Default 12 months
@@ -1979,6 +1983,20 @@ function UnitOverviewSection({
       descendantOrgIds: descendantOrgIds || []
     });
   }, [esUnitAnalysisService, unitFilter, showAllDescendants, descendantOrgIds]);
+
+  // === TRAINING PROGRESS & DUE DATES ===
+  const dueDateItems = useMemo(() => buildDueDateItems({
+    seniors: processedData || [],
+    cadets: processedCadets || [],
+    esExpiring: esAnalysis?.qualifications?.expiringWithin90Days || [],
+    getCadetProtectionStatus,
+    getTlcStatus
+  }), [processedData, processedCadets, esAnalysis, getCadetProtectionStatus, getTlcStatus]);
+
+  const progressGroups = useMemo(
+    () => buildProgressGroups({ seniors: processedData || [], cadets: processedCadets || [] }),
+    [processedData, processedCadets]
+  );
 
   // ES metrics for aggregate view (subordinate units)
   const esSubordinateMetrics = useMemo(() => {
@@ -2609,12 +2627,15 @@ function UnitOverviewSection({
           </div>
         </div>
 
-        {/* Future Sections Placeholder */}
-        <div className="mt-4 p-4 bg-slate-50 rounded-lg border border-dashed border-slate-300">
-          <div className="flex items-center gap-2 text-slate-500">
-            <Icon name="Construction" className="w-5 h-5" />
-            <span className="text-sm font-medium">Coming Soon: Training Progress, Upcoming Due Dates</span>
-          </div>
+        {/* Training progress and upcoming due dates */}
+        <div className="mt-4">
+          <UpcomingDueDatesSection
+            items={dueDateItems}
+            groups={progressGroups}
+            isExpanded={expandedSection === 'due-dates'}
+            onToggle={handleToggleSection}
+            onSelectMember={onSelectMember || (() => {})}
+          />
         </div>
       </div>
     </div>
