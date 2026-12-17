@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const Babel = require('@babel/standalone');
 
 const context = vm.createContext({ console, window: {} });
-for (const file of ['ConfigConstants', 'UtilsCadetHelpers', 'UtilsDueDates', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
+for (const file of ['ConfigConstants', 'UtilsCadetHelpers', 'UtilsDueDates', 'UtilsScorecard', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
   const code = [...readFileSync(`${file}.html`, 'utf8').matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
   vm.runInContext(Babel.transform(code, { presets: ['env'] }).code, context);
 }
@@ -114,4 +114,69 @@ test('progress groups sort cadets by readiness and seniors by level state', () =
   const seniors = [person('3', { levelsProgress: { L1: { status: 'completed' }, L2P1: { status: 'ready' }, L3: { status: 'in-progress', percent: 40 } } })];
   const groups = Object.fromEntries(context.buildProgressGroups({ seniors, cadets }).map((g) => [g.id, g.members.length]));
   assert.deepEqual([groups['cadet-ready'], groups['cadet-time'], groups['senior-ready'], groups['senior-progress']], [1, 1, 1, 1]);
+});
+
+// Scorecard
+const sc = (data, extra = {}) => context.buildScorecard({
+  data, orgIds: ['1'], year: 2026, today: new Date(2026, 5, 15), unitLabel: (id) => `RI-00${id}`, ...extra
+});
+const member = (CAPID, Type, extra = {}) => ({ CAPID, Type, ORGID: '1', MbrStatus: 'ACTIVE', Joined: '01/01/2020', Expiration: '12/31/2030', ...extra });
+const section = (card, id) => card.sections.find((x) => x.id === id);
+const row = (card, id, label) => Array.from(section(card, id).rows.find((r) => r.label === label).cells);
+
+test('scorecard membership is rebuilt from join and expiration dates, and stops at the current month', () => {
+  const data = { members: [
+    member('1', 'SENIOR'),
+    member('2', 'SENIOR', { Joined: '03/10/2026' }),
+    member('3', 'CADET', { MbrStatus: 'EXPIRED', Expiration: '02/15/2026' })
+  ] };
+  const card = sc(data);
+  assert.deepEqual(row(card, 'membership-overall', 'Seniors').slice(0, 7), [1, 1, 2, 2, 2, 2, null]);
+  assert.deepEqual(row(card, 'membership-overall', 'Cadets').slice(0, 4), [1, 0, 0, 0]);
+});
+
+test('scorecard prefers the month-end counts CAP published', () => {
+  const data = { members: [member('1', 'SENIOR')], orgStats: [{ ORGID: '1', MbrType: 'SENIOR', CntType: 'TOTAL   ', Quantity: '40', CntDate: '01/31/2026' }] };
+  assert.equal(row(sc(data), 'membership-seniors', 'RI-001')[0], 40);
+  assert.equal(row(sc(data), 'membership-seniors', 'RI-001')[1], 1);
+});
+
+test('scorecard Yeager is the share of seniors holding it as of each month', () => {
+  const data = { members: [member('1', 'SENIOR'), member('2', 'SENIOR')], seniorAwards: [{ CAPID: '1', Award: 'YEAGER', Completed: '02/20/2026' }] };
+  assert.deepEqual(row(sc(data), 'yeager', 'RI-001').slice(0, 3), [0, 50, 50]);
+});
+
+test('scorecard Master Ratings counts Aerospace Master holders from their completion date', () => {
+  const data = { members: [member('1', 'SENIOR')], tracks: [{ CAPID: '1', Track: 'AEROSPACE', TrackLevel: 'MASTER', Completed: '03/05/2026' }] };
+  assert.deepEqual(row(sc(data), 'master', 'RI-001').slice(0, 4), [0, 0, 1, 1]);
+});
+
+test('scorecard ES counts use the qualification dates, not just current status', () => {
+  const data = { members: [member('1', 'SENIOR')], esMbrAchievements: [
+    { CAPID: '1', AchvID: '68', Status: 'ACTIVE', Completed: '04/01/2026', Expiration: '01/01/1900' },
+    { CAPID: '1', AchvID: '67', Status: 'EXPIRED', Completed: '01/01/2024', Expiration: '03/15/2026' }
+  ] };
+  const card = sc(data);
+  assert.deepEqual(row(card, 'es-quals', 'GBD').slice(0, 5), [0, 0, 0, 1, 1]);
+  assert.deepEqual(row(card, 'es-quals', 'AOBD').slice(0, 5), [1, 1, 0, 0, 0]);
+});
+
+test('scorecard safety participation is members with a briefing that month', () => {
+  const data = { members: [member('1', 'SENIOR'), member('2', 'CADET')], safetyMonthly: [{ CAPID: '1', DateCompleted: '03/12/2026' }] };
+  assert.deepEqual(row(sc(data), 'safety', 'RI-001').slice(0, 4), [0, 0, 50, 0]);
+});
+
+test('scorecard keeps current-only measures for later months', () => {
+  const data = { members: [member('1', 'SENIOR')] };
+  const live = { cadetProtectionExpired: () => true };
+  const first = sc(data, { live, today: new Date(2026, 5, 15) });
+  assert.equal(row(first, 'cpp-expired', 'RI-001')[5], 1);
+  const saved = JSON.parse(JSON.stringify(first.snapshotsToSave));
+  const later = sc(data, { live, today: new Date(2026, 6, 15), snapshots: saved });
+  assert.deepEqual(row(later, 'cpp-expired', 'RI-001').slice(4, 8), [null, 1, 1, null]);
+});
+
+test('scorecard exports to CSV with quoting', () => {
+  const csv = context.scorecardCsv([{ title: 'A, B', columns: ['Jan'], rows: [{ label: 'RI-001', cells: [3] }, { label: 'x', cells: [null] }] }]);
+  assert.equal(csv, '"A, B"\n"","Jan"\n"RI-001","3"\n"x",""\n');
 });

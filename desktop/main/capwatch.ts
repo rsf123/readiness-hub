@@ -42,6 +42,7 @@ const FILES: Record<string, ['config' | 'data', string]> = {
   SeniorAwards: ['data', 'seniorAwards'],
   OFlight: ['data', 'oFlights'],
   ORGStatistics: ['data', 'orgStats'],
+  SafetyBriefingsMonthly: ['data', 'safetyMonthly'],
   PL_VolUInstructors: ['data', 'voluInstructors'],
 };
 
