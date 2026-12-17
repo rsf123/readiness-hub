@@ -494,6 +494,17 @@ const SeniorProfileModal = ({
                   <div className={`text-xs mt-1 ${isCrossUnit ? 'text-blue-700 font-medium' : 'text-slate-500'}`}>
                     Unit: {d.orgString} - Assigned: {d.date}
                   </div>
+                  {(() => {
+                    const term = /^COMMANDER$/i.test((d.name || '').trim()) && !d.isAsst ? commanderTermFor(dataFiles.commanders, member.CAPID, d.orgId) : null;
+                    if (!term) return null;
+                    const tone = term.termStatus === 'over' ? 'text-rose-600 font-semibold' : term.termStatus === 'ending' ? 'text-amber-600 font-medium' : 'text-slate-500';
+                    return (
+                      <div className={`text-xs mt-1 ${tone}`} title="A command term is typically 3 years from the date assigned">
+                        Commander since {term.assigned.toLocaleDateString()} - term {term.termStatus === 'over' ? 'ended' : 'ends'} {term.termEnds.toLocaleDateString()}
+                        {term.termStatus === 'ending' ? ` (${term.monthsLeft} mo left)` : ''}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })
