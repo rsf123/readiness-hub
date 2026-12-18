@@ -185,6 +185,30 @@ const TrackLink = ({ capid, trackName, className = '', title = 'Click to see thi
   );
 };
 
+// "Sort by" menu for the dashboards: pick what to sort on and flip the direction
+const SortMenu = ({ options, sort, onChange }) => {
+  const current = options.find(o => o.id === sort.key) || options[0];
+  return (
+    <div className="flex items-center gap-1">
+      <span className="text-xs font-bold text-slate-500 uppercase">Sort by:</span>
+      <select
+        value={current.id}
+        onChange={(e) => { const o = options.find(x => x.id === e.target.value); onChange({ key: o.id, dir: o.defaultDir }); }}
+        className="text-xs px-2 py-1 rounded border border-slate-200 bg-slate-50 text-slate-700"
+      >
+        {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+      </select>
+      <button
+        onClick={() => onChange({ key: current.id, dir: sort.dir === 'asc' ? 'desc' : 'asc' })}
+        className="text-xs px-2 py-1 rounded border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+        title={sort.dir === 'asc' ? 'Ascending (click for descending)' : 'Descending (click for ascending)'}
+      >
+        {sort.dir === 'asc' ? '↑' : '↓'}
+      </button>
+    </div>
+  );
+};
+
 const SkillsEvaluatorStar = ({ level, className = 'w-3 h-3' }) => {
   if (!level) return null;
   return (

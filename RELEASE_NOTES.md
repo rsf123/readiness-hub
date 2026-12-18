@@ -1,3 +1,22 @@
+# CAP Readiness Hub 1.13.2
+
+## New
+
+- **Sort by menu on the Senior and Cadet dashboards.** Pick what to sort on and flip the direction with the arrow button.
+  - Seniors: Name, Rank, Unit, E&T level, Time in grade, Promotion readiness.
+  - Cadets: Name, Rank, Achievement, Promotion status, Time in grade, Unit.
+  - Equal values fall back to name order.
+
+## Changed
+
+- Both dashboards now sort by **last name, then first name** by default. The Senior dashboard had no sort and showed members in CAPWATCH record order, which looked random. The Cadet dashboard sorted by last name only, so cadets sharing a last name could appear in either order.
+
+## Fixed
+
+- **The Sync time in the header is now in your own time zone.** eServices stamps each CAPWATCH download in US Central time with no time zone, and the Hub was reading that as your computer's time, so for example a 7:40 PM Eastern sync showed as 6:40 PM. The "Last synced" line in the CAPWATCH panel was already correct.
+
+---
+
 # CAP Readiness Hub 1.13.1
 
 ## Fixed

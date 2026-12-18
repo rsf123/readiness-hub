@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const Babel = require('@babel/standalone');
 
 const context = vm.createContext({ console, window: {} });
-for (const file of ['ConfigConstants', 'UtilsDataParsing', 'UtilsCadetHelpers', 'UtilsDueDates', 'UtilsInsights', 'UtilsOperations', 'UtilsScorecard', 'UtilsSpecialtyTracks', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
+for (const file of ['ConfigConstants', 'UtilsDataParsing', 'UtilsCadetHelpers', 'UtilsDueDates', 'UtilsInsights', 'UtilsOperations', 'UtilsScorecard', 'UtilsSpecialtyTracks', 'UtilsDashboardSort', 'ServicesESDataService', 'ServicesESUnitAnalysisService']) {
   const code = [...readFileSync(`${file}.html`, 'utf8').matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
   vm.runInContext(Babel.transform(code, { presets: ['env'] }).code, context);
 }
@@ -470,4 +470,26 @@ test('specialty track: rating ladder, next rating and the PD task credit for eac
   assert.equal(t.chooseTrack.status, 'incomplete');
   assert.ok(t.duties.held.includes('Supply Officer'));
   assert.equal(context.buildSpecialtyTrack({ data, tasks, capid: '1', trackName: 'SAFETY' }), null);
+});
+
+test('dashboard sort: last name then first name by default, with rank, time in grade and promotion options', () => {
+  const m = (CAPID, NameLast, NameFirst, Rank, extra = {}) => ({ CAPID, NameLast, NameFirst, Rank, ...extra });
+  const people = [m('3', 'Smith', 'Zed', 'Capt'), m('1', 'smith', 'Amy', 'Maj'), m('2', 'Adams', 'Bo', 'SM'), m('4', 'Smith', 'Amy', '2d Lt')];
+  const names = (list) => list.map(x => x.CAPID).join('');
+  const byName = context.sortDashboardMembers(people, context.SENIOR_SORT_OPTIONS, context.DEFAULT_DASHBOARD_SORT);
+  assert.equal(names(byName), '2143');                       // Adams, then Smith/Amy x2 (CAPID breaks the tie), then Smith/Zed
+  assert.equal(names(context.sortDashboardMembers(people, context.SENIOR_SORT_OPTIONS, { key: 'name', dir: 'desc' })), '3412'); // fully reversed: Smith/Zed, Smith/Amy (4 then 1), Adams
+  assert.equal(names(context.sortDashboardMembers(people, context.SENIOR_SORT_OPTIONS, { key: 'rank', dir: 'desc' })), '1342'); // Maj, Capt, 2d Lt, SM
+  assert.equal(names(context.sortDashboardMembers(people, context.SENIOR_SORT_OPTIONS, { key: 'rank', dir: 'asc' })), '2431');
+  const cadets = [
+    { CAPID: '1', NameLast: 'B', NameFirst: 'A', currentRank: 'C/Amn', currentAchievement: 1, timeInGrade: { days: 30 }, promotionStatus: { status: 'TIME_PENDING' } },
+    { CAPID: '2', NameLast: 'A', NameFirst: 'A', currentRank: 'C/SrA', currentAchievement: 3, timeInGrade: { days: 100 }, promotionStatus: { status: 'READY' } },
+    { CAPID: '3', NameLast: 'C', NameFirst: 'A', currentRank: 'CADET', currentAchievement: 0, timeInGrade: { days: 5 }, promotionStatus: { status: 'NOT_READY' } },
+  ];
+  const co = context.CADET_SORT_OPTIONS;
+  assert.equal(names(context.sortDashboardMembers(cadets, co, { key: 'rank', dir: 'desc' })), '213');
+  assert.equal(names(context.sortDashboardMembers(cadets, co, { key: 'promotion', dir: 'desc' })), '213');
+  assert.equal(names(context.sortDashboardMembers(cadets, co, { key: 'timeInGrade', dir: 'desc' })), '213');
+  const original = people.map(x => x.CAPID).join('');
+  assert.equal(original, '3124');                              // the input list is left alone
 });

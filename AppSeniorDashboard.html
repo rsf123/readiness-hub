@@ -10,7 +10,7 @@ function SeniorDashboard(props) {
     unitStats, baseUnitStats, paginatedData, isMobile, currentPage, setCurrentPage,
     totalPages, handleLevelFilterClick, getEtSummary, displayData, DATA_CONSTANTS,
     LEVEL_DISPLAY_MAP, LEVELS, setFilterPromoReady, getTrainingIndicator,
-    filterTlcQualified, setFilterTlcQualified
+    filterTlcQualified, setFilterTlcQualified, seniorSort, setSeniorSort
   } = props;
 
   const TRAINING_INDICATOR_STYLES = {
@@ -25,6 +25,7 @@ function SeniorDashboard(props) {
     {/* METRICS & FILTERS ROW */}
     <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-col xl:flex-row gap-4 items-center justify-between">
         <div className="flex flex-wrap gap-3 items-center mb-4">
+          <SortMenu options={SENIOR_SORT_OPTIONS} sort={seniorSort} onChange={(s) => { setSeniorSort(s); setCurrentPage(1); }} />
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-slate-500 uppercase">Filters:</span>
             <button

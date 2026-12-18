@@ -67,7 +67,8 @@ function CadetDashboard(props) {
     };
   };
 
-  const sortedCadets = [...processedCadets].sort((a, b) => (a.NameLast || '').localeCompare(b.NameLast || ''));
+  const [cadetSort, setCadetSort] = React.useState(DEFAULT_DASHBOARD_SORT);
+  const sortedCadets = sortDashboardMembers(processedCadets, CADET_SORT_OPTIONS, cadetSort);
   const promotionReady = processedCadets.filter(c => c.promotionStatus && c.promotionStatus.status === 'READY').length;
   const nearlyReady = processedCadets.filter(c => c.promotionStatus && (c.promotionStatus.status === 'NEARLY_READY' || c.promotionStatus.status === 'TIME_PENDING')).length;
   const totalHonorCredits = processedCadets.reduce((sum, c) => sum + (c.honorCreditAchievements?.length || 0), 0);
@@ -180,6 +181,7 @@ function CadetDashboard(props) {
       <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-col xl:flex-row gap-4 items-center justify-between">
         {/* Filters Row */}
         <div className="flex flex-wrap gap-3 items-center">
+          <SortMenu options={CADET_SORT_OPTIONS} sort={cadetSort} onChange={setCadetSort} />
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-slate-500 uppercase">Filters:</span>
             <button

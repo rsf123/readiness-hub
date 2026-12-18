@@ -1,0 +1,65 @@
+<script type="text/babel">
+/**
+ * UtilsDashboardSort.html - the sort options for the senior and cadet dashboards.
+ * Every sort falls back to last name, then first name, then CAPID, so the order is never arbitrary.
+ */
+
+const DS_SENIOR_RANKS = ['sm', 'fo', 'tfo', 'sfo', 'ssgt', 'tsgt', 'msgt', 'smsgt', 'cmsgt', '2dlt', '1stlt', 'capt', 'maj', 'ltcol', 'col', 'briggen', 'majgen'];
+const DS_CADET_RANKS = ['cadet', 'camn', 'ca1c', 'csra', 'cssgt', 'ctsgt', 'cmsgt', 'csmsgt', 'ccmsgt', 'c2dlt', 'c1stlt', 'ccapt', 'cmaj', 'cltcol', 'ccol'];
+const DS_PROMOTION_SCORE = { READY: 4, NEARLY_READY: 3, TIME_PENDING: 2 };
+
+const dsNormRank = (rank) => String(rank || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const dsRankIndex = (rank, order) => order.indexOf(dsNormRank(rank));
+const dsText = (v) => String(v || '').trim();
+
+/** Last name, then first name, then CAPID. */
+const compareByName = (a, b) =>
+  dsText(a.NameLast).localeCompare(dsText(b.NameLast), undefined, { sensitivity: 'base' }) ||
+  dsText(a.NameFirst).localeCompare(dsText(b.NameFirst), undefined, { sensitivity: 'base' }) ||
+  dsText(a.CAPID).localeCompare(dsText(b.CAPID), undefined, { numeric: true });
+
+const DS_MONTH_MS = 1000 * 60 * 60 * 24 * 30.44;
+
+// Each option: label, defaultDir ('asc'|'desc'), value(member, ctx) -> number|string. Larger = later when ascending.
+const SENIOR_SORT_OPTIONS = [
+  { id: 'name', label: 'Name', defaultDir: 'asc', value: () => 0 },
+  { id: 'rank', label: 'Rank', defaultDir: 'desc', value: (m) => dsRankIndex(m.Rank, DS_SENIOR_RANKS) },
+  { id: 'unit', label: 'Unit', defaultDir: 'asc', value: (m) => dsText(m.memberUnitName) },
+  { id: 'level', label: 'E&T level', defaultDir: 'desc', value: (m) => Number(m.currentLevel) || 0 },
+  { id: 'timeInGrade', label: 'Time in grade', defaultDir: 'desc', value: (m) => {
+    const t = m.rankDate ? new Date(m.rankDate).getTime() : NaN;
+    return Number.isNaN(t) ? -1 : Math.floor((Date.now() - t) / DS_MONTH_MS);
+  } },
+  { id: 'promotion', label: 'Promotion readiness', defaultDir: 'desc', value: (m, ctx) => {
+    const d = ctx && ctx.getPromotionDetails ? ctx.getPromotionDetails(m) : null;
+    if (!d) return 0;
+    return d.isTigMet && d.isLevelMet && (!d.dutyReq || d.isDutyMet) ? 3 : d.isTigMet ? 2 : 1;
+  } }
+];
+
+const CADET_SORT_OPTIONS = [
+  { id: 'name', label: 'Name', defaultDir: 'asc', value: () => 0 },
+  { id: 'rank', label: 'Rank', defaultDir: 'desc', value: (c) => dsRankIndex(c.currentRank, DS_CADET_RANKS) },
+  { id: 'achievement', label: 'Achievement', defaultDir: 'desc', value: (c) => Number(c.currentAchievement) || 0 },
+  { id: 'promotion', label: 'Promotion status', defaultDir: 'desc', value: (c) => DS_PROMOTION_SCORE[c.promotionStatus && c.promotionStatus.status] || 0 },
+  { id: 'timeInGrade', label: 'Time in grade', defaultDir: 'desc', value: (c) => (c.timeInGrade && Number(c.timeInGrade.days)) || 0 },
+  { id: 'unit', label: 'Unit', defaultDir: 'asc', value: (c) => dsText(c.memberUnitName) }
+];
+
+/** Returns a new array sorted by the chosen option and direction, ties broken by name. */
+const sortDashboardMembers = (members, options, sort, ctx = {}) => {
+  const option = options.find(o => o.id === (sort && sort.key)) || options[0];
+  const dir = sort && sort.dir === 'desc' ? -1 : 1;
+  const keyed = members.map(m => ({ m, v: option.value(m, ctx) }));
+  keyed.sort((x, y) => {
+    let c = 0;
+    if (typeof x.v === 'string' || typeof y.v === 'string') c = String(x.v).localeCompare(String(y.v), undefined, { numeric: true, sensitivity: 'base' });
+    else c = x.v - y.v;
+    if (option.id === 'name') return compareByName(x.m, y.m) * dir;
+    return c * dir || compareByName(x.m, y.m);
+  });
+  return keyed.map(k => k.m);
+};
+
+const DEFAULT_DASHBOARD_SORT = { key: 'name', dir: 'asc' };
+</script>
