@@ -4,7 +4,7 @@ const { mkdtempSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const JSZip = require('jszip');
-const { parseCapwatchZip, downloadCapwatch, CapwatchAuthError, blankColumn } = require('../dist/main/capwatch');
+const { parseCapwatchZip, downloadCapwatch, CapwatchAuthError, blankColumn, parseCapwatchDownloadDate } = require('../dist/main/capwatch');
 const { createStore } = require('../dist/main/store');
 const { createSync } = require('../dist/main/sync');
 
@@ -97,4 +97,21 @@ test('a failed sync keeps the previous data, and a rejected login pauses auto-sy
   assert.ok(store.payload().data.members);
   assert.match((await sync.onStartup()).message, /paused/);
   assert.equal(downloads, 2);
+});
+
+test('DownLoadDate is read as US Central time, not the time zone of this computer', () => {
+  // winter (CST, UTC-6) and summer (CDT, UTC-5)
+  assert.equal(parseCapwatchDownloadDate('12/17/2026 6:40:00 PM').toISOString(), '2026-12-18T00:40:00.000Z');
+  assert.equal(parseCapwatchDownloadDate('07/01/2026 1:00:00 PM').toISOString(), '2026-07-01T18:00:00.000Z');
+  // noon and midnight
+  assert.equal(parseCapwatchDownloadDate('12/17/2026 12:05:08 PM').toISOString(), '2026-12-17T18:05:08.000Z');
+  assert.equal(parseCapwatchDownloadDate('12/17/2026 12:05:08 AM').toISOString(), '2026-12-17T06:05:08.000Z');
+  // the hour daylight saving starts (2026-03-08 2:00 AM does not exist; 3:30 AM CDT is 08:30Z)
+  assert.equal(parseCapwatchDownloadDate('03/08/2026 3:30:00 AM').toISOString(), '2026-03-08T08:30:00.000Z');
+  assert.equal(parseCapwatchDownloadDate('not a date'), null);
+});
+
+test('the sync time from a ZIP is the Central download time as an instant', async () => {
+  const payload = await parseCapwatchZip(await goodZip(), 'test');
+  assert.equal(payload.meta.lastUpdated, '2026-12-09T13:10:03.000Z'); // 7:10:03 AM Central
 });

@@ -61,6 +61,35 @@ const FILES: Record<string, ['config' | 'data', string]> = {
   PL_VolUInstructors: ['data', 'voluInstructors'],
 };
 
+const CAPWATCH_ZONE = 'America/Chicago';
+
+/** Milliseconds the CAPWATCH zone is behind UTC at this instant (negative), handling daylight saving. */
+function zoneOffsetMs(utcMs: number): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: CAPWATCH_ZONE, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(new Date(utcMs)).map((part) => [part.type, part.value]),
+  );
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(utcMs / 1000) * 1000;
+}
+
+/**
+ * DownLoadDate.txt holds the time eServices made the file, as plain wall-clock text with no time zone.
+ * eServices writes it in US Central time, so read it as Central rather than as this computer's time zone;
+ * otherwise a user in another zone sees a time that is off by the difference.
+ * Returns null when the text isn't in the expected "M/D/YYYY h:mm:ss AM" form.
+ */
+export function parseCapwatchDownloadDate(text: string): Date | null {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/i.exec(text.trim());
+  if (!m) return null;
+  let hour = +m[4] % 12;
+  if (m[7].toUpperCase() === 'PM') hour += 12;
+  const wall = Date.UTC(+m[3], +m[1] - 1, +m[2], hour, +m[5], m[6] ? +m[6] : 0);
+  const first = wall - zoneOffsetMs(wall);
+  return new Date(wall - zoneOffsetMs(first));
+}
+
 /** Without these the dashboards are meaningless, so a ZIP lacking them never replaces good data. */
 const REQUIRED = ['Member', 'Organization'];
 
@@ -103,7 +132,7 @@ export async function parseCapwatchZip(zip: Uint8Array, source: string): Promise
     const name = entry.name.split('/').pop()!.replace(/\.txt$/i, '');
     if (name === 'DownLoadDate') {
       const value = (await entry.async('string')).split('\n')[1]?.replace(/["\r]/g, '').trim();
-      const parsed = value ? new Date(value) : null;
+      const parsed = value ? parseCapwatchDownloadDate(value) ?? new Date(value) : null;
       if (parsed && !Number.isNaN(parsed.getTime())) payload.meta.lastUpdated = parsed.toISOString();
       continue;
     }
