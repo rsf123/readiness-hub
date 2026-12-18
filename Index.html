@@ -53,6 +53,7 @@
     <?!= include('UtilsOperations') ?>
     <?!= include('UtilsScorecard') ?>
     <?!= include('UtilsSpecialtyTracks') ?>
+    <?!= include('UtilsDashboardSort') ?>
 
     <!-- SERVICES (depend on utils & config) -->
     <?!= include('ServicesESDataService') ?>
@@ -125,6 +126,7 @@
         const [detailLevel, setDetailLevel] = useState(null);
         const [promotionMember, setPromotionMember] = useState(null);
         const [filterPromoReady, setFilterPromoReady] = useState(false);
+        const [seniorSort, setSeniorSort] = useState(DEFAULT_DASHBOARD_SORT);
         const [filterTlcQualified, setFilterTlcQualified] = useState(false);
         const [activeFilterMenu, setActiveFilterMenu] = useState(null);
         const [dutySearchQuery, setDutySearchQuery] = useState("");
@@ -1317,8 +1319,8 @@
               });
             }
 
-            return filtered;
-        }, [processedData, searchQuery, filterPromoReady, levelFilter, filters, filterTlcQualified, getTlcStatus]);
+            return sortDashboardMembers(filtered, SENIOR_SORT_OPTIONS, seniorSort, { getPromotionDetails });
+        }, [processedData, searchQuery, filterPromoReady, levelFilter, filters, filterTlcQualified, getTlcStatus, seniorSort]);
 
         const paginatedData = useMemo(() => {
            const startIndex = (currentPage - 1) * DATA_CONSTANTS.ITEMS_PER_PAGE;
@@ -7638,7 +7640,7 @@
                 unitStats, baseUnitStats, paginatedData, isMobile, currentPage, setCurrentPage,
                 totalPages, handleLevelFilterClick, getEtSummary, displayData, DATA_CONSTANTS,
                 LEVEL_DISPLAY_MAP, LEVELS, setFilterPromoReady, getTrainingIndicator,
-                filterTlcQualified, setFilterTlcQualified
+                filterTlcQualified, setFilterTlcQualified, seniorSort, setSeniorSort
               }} />}
 
               {activeTab === 'cadet' && <CadetDashboard {...{
